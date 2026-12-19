@@ -1,0 +1,124 @@
+# Flatpak manifest for Phosphor Read. Kept Flathub-shaped; not submitted yet
+# (suite rule: wait until the suite is ready).
+#
+# Local build + install (needs flatpak-builder and the Flathub remote):
+#   flatpak install --user flathub org.gnome.Sdk//50 org.gnome.Platform//50 \
+#       org.freedesktop.Sdk.Extension.rust-stable//25.08
+#   flatpak-builder --user --install --force-clean flatpak-build \
+#       build-aux/flatpak/io.github.the_cate_tech.PhosphorRead.yml
+#   flatpak run io.github.the_cate_tech.PhosphorRead
+#
+# Single-file bundle to share:
+#   flatpak-builder --repo=repo --force-clean flatpak-build build-aux/flatpak/io.github.the_cate_tech.PhosphorRead.yml
+#   flatpak build-bundle repo phosphor-read.flatpak io.github.the_cate_tech.PhosphorRead
+#
+# cargo downloads crates during the build (--share=network). Fine for local
+# builds and GitHub releases; Flathub needs the cargo-sources.json route
+# (flatpak-cargo-generator) instead. See docs/BUILDING.md.
+#
+# Sandbox notes (also in docs/DECISIONS.md):
+# * Files come in and go out through the file-chooser portal, so Read sees
+#   only what you pick. No --filesystem=home.
+# * Autofill keys go through the Secret portal (libsecret does this by
+#   itself inside Flatpak).
+# * The Phosphor bus socket lives inside the sandbox's private runtime dir,
+#   so Phosphor on the host can't reach it from the Flatpak build. Use the
+#   RPM/.deb/AppImage build for the Phosphor link for now.
+
+id: io.github.the_cate_tech.PhosphorRead
+runtime: org.gnome.Platform
+runtime-version: "50"
+sdk: org.gnome.Sdk
+sdk-extensions:
+  - org.freedesktop.Sdk.Extension.rust-stable
+command: phosphor-read
+
+finish-args:
+  - --socket=wayland
+  - --socket=fallback-x11
+  - --share=ipc
+  - --device=dri
+
+build-options:
+  append-path: /usr/lib/sdk/rust-stable/bin
+
+cleanup:
+  - /include
+  - /lib/pkgconfig
+  - /lib/cmake
+  - /share/man
+  - "*.a"
+
+modules:
+  - name: poppler-data
+    buildsystem: cmake-ninja
+    sources:
+      - type: archive
+        url: https://poppler.freedesktop.org/poppler-data-0.4.12.tar.gz
+        sha256: c835b640a40ce357e1b83666aabd95edffa24ddddd49b8daff63adb851cdab74
+
+  - name: poppler
+    buildsystem: cmake-ninja
+    config-opts:
+      - -DCMAKE_BUILD_TYPE=Release
+      - -DENABLE_GLIB=ON
+      - -DENABLE_GOBJECT_INTROSPECTION=OFF
+      - -DENABLE_QT5=OFF
+      - -DENABLE_QT6=OFF
+      - -DENABLE_CPP=OFF
+      - -DENABLE_UTILS=OFF
+      - -DENABLE_BOOST=OFF
+      - -DENABLE_LIBCURL=OFF
+      - -DENABLE_GPGME=OFF
+      # NSS stays on: it's what cryptographic signatures will use later.
+      - -DENABLE_NSS3=ON
+      - -DBUILD_GTK_TESTS=OFF
+      - -DBUILD_QT5_TESTS=OFF
+      - -DBUILD_QT6_TESTS=OFF
+      - -DBUILD_CPP_TESTS=OFF
+      - -DBUILD_MANUAL_TESTS=OFF
+    sources:
+      - type: archive
+        url: https://poppler.freedesktop.org/poppler-25.12.0.tar.xz
+        sha256: c18b40eb36b1a0c5b86e29ca054bf0770304583da4f2cdd42fe86eca6a20de48
+
+  - name: qpdf
+    buildsystem: cmake-ninja
+    config-opts:
+      - -DCMAKE_BUILD_TYPE=Release
+      - -DBUILD_STATIC_LIBS=OFF
+      - -DBUILD_DOC=OFF
+      - -DINSTALL_EXAMPLES=OFF
+      - -DINSTALL_MANUAL=OFF
+    sources:
+      - type: archive
+        url: https://github.com/qpdf/qpdf/releases/download/v12.2.0/qpdf-12.2.0.tar.gz
+        sha256: b3d1575b2218badc3549d6977524bb0f8c468c6528eebc8967bbe3078cf2cace
+
+  - name: phosphor-read
+    buildsystem: simple
+    build-options:
+      env:
+        CARGO_HOME: /run/build/phosphor-read/cargo
+        CARGO_TERM_COLOR: never
+      build-args:
+        - --share=network
+    build-commands:
+      - cargo build --release --locked
+      - ./target/release/phosphor-read --selftest
+      - install -Dm755 target/release/phosphor-read -t /app/bin/
+      - install -Dm644 data/io.github.the_cate_tech.PhosphorRead.desktop -t /app/share/applications/
+      - install -Dm644 data/io.github.the_cate_tech.PhosphorRead.metainfo.xml -t /app/share/metainfo/
+      - install -Dm644 data/icons/hicolor/scalable/apps/io.github.the_cate_tech.PhosphorRead.svg -t /app/share/icons/hicolor/scalable/apps/
+      - for z in 16 24 32 48 64 128 256 512; do install -Dm644 data/icons/hicolor/${z}x${z}/apps/io.github.the_cate_tech.PhosphorRead.png -t /app/share/icons/hicolor/${z}x${z}/apps/; done
+      - install -Dm644 LICENSE THIRD-PARTY.md TRADEMARKS.md -t /app/share/licenses/io.github.the_cate_tech.PhosphorRead/
+    sources:
+      - type: dir
+        path: ../..
+        skip:
+          - target
+          - flatpak-build
+          - .flatpak-builder
+          - repo
+          - dist
+          - build-aux/appimage/work

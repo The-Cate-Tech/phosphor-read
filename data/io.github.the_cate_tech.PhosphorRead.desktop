@@ -1,0 +1,15 @@
+[Desktop Entry]
+Type=Application
+Name=Phosphor Read
+GenericName=PDF Reader and Form Filler
+X-GNOME-FullName=Phosphor Read (PDF-Sign)
+Comment=Read PDFs, fill forms, sign, highlight, merge and split
+Exec=phosphor-read %F
+Icon=io.github.the_cate_tech.PhosphorRead
+Terminal=false
+Categories=Office;Viewer;
+MimeType=application/pdf;
+Keywords=PDF;Read;reader;viewer;document;form;fill;sign;signature;PDF-Sign;annotate;highlight;merge;split;tax;lease;
+StartupNotify=true
+SingleMainWindow=true
+StartupWMClass=io.github.the_cate_tech.PhosphorRead

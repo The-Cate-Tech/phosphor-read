@@ -1,0 +1,31 @@
+# SPDX-License-Identifier: GPL-3.0-or-later
+# Copyright (C) 2026 Dennis Walter Godowsky
+# Maintainer: Dennis Walter Godowsky (Cate-Tech)
+pkgname=phosphor-read
+pkgver=0.1.0
+pkgrel=1
+pkgdesc="Fill, sign, annotate, merge and split PDFs (Phosphor suite)"
+arch=('x86_64' 'aarch64')
+url="https://github.com/The-Cate-Tech/phosphor-read"
+license=('GPL-3.0-or-later')
+depends=('gtk4' 'libadwaita' 'poppler-glib' 'libsecret' 'qpdf' 'hicolor-icon-theme')
+makedepends=('cargo')
+source=("$pkgname-$pkgver-vendored.tar.xz::$url/releases/download/v$pkgver/$pkgname-$pkgver-vendored.tar.xz")
+# Fill in from the release's SHA256SUMS before publishing to the AUR.
+sha256sums=('SKIP')
+
+build() {
+  cd "$pkgname-$pkgver"
+  export CARGO_HOME="$srcdir/cargo-home"
+  cargo build --release --offline --frozen
+}
+
+check() {
+  cd "$pkgname-$pkgver"
+  ./target/release/phosphor-read --selftest
+}
+
+package() {
+  cd "$pkgname-$pkgver"
+  make install DESTDIR="$pkgdir" PREFIX=/usr CARGO_FLAGS="--offline --frozen"
+}

@@ -1,0 +1,16 @@
+Format: https://www.debian.org/doc/packaging-manuals/copyright-format/1.0/
+Upstream-Name: phosphor-read
+Source: https://github.com/The-Cate-Tech/phosphor-read
+
+Files: *
+Copyright: 2026 Dennis Walter Godowsky
+License: GPL-3.0-or-later
+ The name "Phosphor Read" and its icon are trademarks; see TRADEMARKS.md.
+
+Files: vendor/*
+Copyright: The respective crate authors (see each crate and THIRD-PARTY.md)
+License: MIT or Apache-2.0 or other permissive licenses listed in THIRD-PARTY.md
+
+License: GPL-3.0-or-later
+ On Debian systems, the full text of the GNU General Public License
+ version 3 can be found in /usr/share/common-licenses/GPL-3.

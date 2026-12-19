@@ -1,0 +1,69 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- Copyright 2026 Dennis Walter Godowsky -->
+<component type="desktop-application">
+  <id>io.github.the_cate_tech.PhosphorRead</id>
+  <metadata_license>CC0-1.0</metadata_license>
+  <project_license>GPL-3.0-or-later</project_license>
+  <name>Phosphor Read</name>
+  <summary>Fill, sign, annotate, merge and split PDFs</summary>
+  <developer id="io.github.the_cate_tech">
+    <name>Cate-Tech</name>
+  </developer>
+  <description>
+    <p>
+      Phosphor Read is a PDF reader that does the things people actually get stuck on,
+      without an account, a subscription or anything leaving your computer.
+    </p>
+    <ul>
+      <li>Fill in forms (tax, lease, school, medical) and save a filled copy. Your original file is never changed.</li>
+      <li>Place a drawn signature, add highlights and notes, undo any of them.</li>
+      <li>Optional autofill profiles for the details you retype on every form: off by default, encrypted, easy to erase.</li>
+      <li>Merge, split, reorder, rotate, delete pages and compress, right in the app.</li>
+      <li>Night page: a dark page with light text for reading at night. The file isn't changed.</li>
+      <li>Search, page thumbnails and the document's outline.</li>
+    </ul>
+    <p>
+      Optional Phosphor link: a local model can explain a passage or suggest which form
+      field takes which profile entry. It only proposes; you approve every change.
+    </p>
+  </description>
+  <launchable type="desktop-id">io.github.the_cate_tech.PhosphorRead.desktop</launchable>
+  <url type="homepage">https://github.com/The-Cate-Tech/phosphor-read</url>
+  <url type="bugtracker">https://github.com/The-Cate-Tech/phosphor-read/issues</url>
+  <url type="vcs-browser">https://github.com/The-Cate-Tech/phosphor-read</url>
+  <screenshots>
+    <screenshot type="default">
+      <caption>A form being filled, with a highlight and a note</caption>
+      <image>https://raw.githubusercontent.com/The-Cate-Tech/phosphor-read/main/docs/screenshots/main.png</image>
+    </screenshot>
+    <screenshot>
+      <caption>Night page and search</caption>
+      <image>https://raw.githubusercontent.com/The-Cate-Tech/phosphor-read/main/docs/screenshots/night-search.png</image>
+    </screenshot>
+    <screenshot>
+      <caption>Page tools</caption>
+      <image>https://raw.githubusercontent.com/The-Cate-Tech/phosphor-read/main/docs/screenshots/page-tools.png</image>
+    </screenshot>
+  </screenshots>
+  <content_rating type="oars-1.1"/>
+  <provides>
+    <mediatype>application/pdf</mediatype>
+    <binary>phosphor-read</binary>
+  </provides>
+  <requires>
+    <display_length compare="ge">360</display_length>
+  </requires>
+  <supports>
+    <control>pointing</control>
+    <control>keyboard</control>
+    <control>touch</control>
+  </supports>
+  <releases>
+    <release version="0.1.0" date="2026-12-19">
+      <description>
+        <p>First release: viewing, search, outline, Night page, form filling, highlights, notes,
+        drawn signature, autofill profiles, page tools and the Phosphor link.</p>
+      </description>
+    </release>
+  </releases>
+</component>

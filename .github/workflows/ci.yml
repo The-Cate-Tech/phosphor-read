@@ -1,0 +1,61 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+jobs:
+  test:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+      - name: System libraries
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y libgtk-4-dev libadwaita-1-dev libpoppler-glib-dev \
+            libsecret-1-dev qpdf pkg-config desktop-file-utils appstream
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          components: clippy, rustfmt
+      - uses: Swatinem/rust-cache@v2
+      - run: cargo fmt --check
+      - run: cargo clippy --locked -- -D warnings
+      - run: cargo test --locked
+      - run: cargo build --locked --release
+      - name: Selftest with no network (zero telemetry, tested not claimed)
+        run: unshare -rn ./target/release/phosphor-read --selftest
+      - name: Tool schema is valid JSON
+        run: unshare -rn ./target/release/phosphor-read --tool-schema | python3 -m json.tool > /dev/null
+      - name: Desktop file and metainfo
+        run: |
+          desktop-file-validate data/io.github.the_cate_tech.PhosphorRead.desktop
+          appstreamcli validate --no-net --pedantic data/io.github.the_cate_tech.PhosphorRead.metainfo.xml || \
+          appstreamcli validate --no-net data/io.github.the_cate_tech.PhosphorRead.metainfo.xml
+      - name: Dependency licenses are all on the reviewed allow-list
+        run: |
+          bash build-aux/gen-third-party.sh
+          git diff --exit-code THIRD-PARTY.md || { echo "THIRD-PARTY.md is stale: run build-aux/gen-third-party.sh and commit"; exit 1; }
+
+  rocky:
+    # The reference platform: build the RPM on a clean Rocky 10 and run the selftest.
+    runs-on: ubuntu-24.04
+    container: rockylinux/rockylinux:10
+    steps:
+      - run: dnf install -y git dnf-plugins-core && dnf config-manager --set-enabled crb
+      - uses: actions/checkout@v4
+      - run: dnf install -y rpm-build make gcc gtk4-devel libadwaita-devel poppler-glib-devel libsecret-devel qpdf desktop-file-utils libappstream-glib xz cargo rust
+      - name: Rust new enough? (falls back to rustup if the distro's is older)
+        run: |
+          need=1.92; have=$(rustc --version | awk '{print $2}')
+          if [ "$(printf '%s\n%s\n' "$need" "$have" | sort -V | head -1)" != "$need" ]; then
+            curl --proto '=https' --tlsv1.2 -sSf https://sh.rustup.rs | sh -s -- -y --profile minimal
+            echo "$HOME/.cargo/bin" >> "$GITHUB_PATH"
+            echo "RPM_RUST_FROM_PATH=--define=_rust_from_path 1" >> "$GITHUB_ENV"
+          fi
+      - run: git config --global --add safe.directory "$PWD" && bash build-aux/make-dist.sh
+      - run: rpmbuild -ta ${RPM_RUST_FROM_PATH:+"$RPM_RUST_FROM_PATH"} dist/phosphor-read-*-vendored.tar.xz
+      - uses: actions/upload-artifact@v4
+        with:
+          name: rpm-el10
+          path: ~/rpmbuild/RPMS/*/*.rpm

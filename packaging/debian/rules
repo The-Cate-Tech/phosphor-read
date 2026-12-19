@@ -1,0 +1,27 @@
+#!/usr/bin/make -f
+# SPDX-License-Identifier: GPL-3.0-or-later
+# Built from the -vendored tarball: cargo works offline.
+# Debian stable's rustc is older than 1.92, so the release build uses a
+# rustup toolchain on PATH (see docs/BUILDING.md).
+export CARGO_HOME = $(CURDIR)/debian/cargo-home
+
+%:
+	dh $@
+
+override_dh_auto_build:
+	cargo build --release --offline --frozen
+
+override_dh_auto_test:
+	./target/release/phosphor-read --selftest
+
+override_dh_auto_install:
+	$(MAKE) install DESTDIR=$(CURDIR)/debian/phosphor-read PREFIX=/usr CARGO_FLAGS="--offline --frozen"
+	rm -rf $(CURDIR)/debian/phosphor-read/usr/share/licenses
+
+# dh_clean deletes *.orig files, which would break the vendored crates'
+# checksums (cargo vendor keeps each crate's Cargo.toml.orig).
+override_dh_clean:
+	dh_clean -XCargo.toml.orig
+
+override_dh_auto_clean:
+	rm -rf target debian/cargo-home

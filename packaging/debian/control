@@ -1,0 +1,26 @@
+Source: phosphor-read
+Section: text
+Priority: optional
+Maintainer: Dennis Walter Godowsky <noreply@github.com>
+Build-Depends: debhelper-compat (= 13),
+               pkgconf,
+               libgtk-4-dev (>= 4.12),
+               libadwaita-1-dev (>= 1.5),
+               libpoppler-glib-dev (>= 22.07),
+               libsecret-1-dev,
+               qpdf
+Standards-Version: 4.7.0
+Homepage: https://github.com/The-Cate-Tech/phosphor-read
+Rules-Requires-Root: no
+
+Package: phosphor-read
+Architecture: any
+Depends: ${shlibs:Depends}, ${misc:Depends}, qpdf, hicolor-icon-theme
+Description: fill, sign, annotate, merge and split PDFs
+ Phosphor Read is a PDF reader that does the things people get stuck on:
+ fill forms and save a filled copy (the original is never changed), place a
+ drawn signature, highlight and add notes, and merge, split, reorder, rotate,
+ delete or compress pages. Night page shows a dark page with light text.
+ .
+ Optional autofill profiles are off by default, encrypted, with their keys
+ in the desktop keyring, and easy to erase. No telemetry, no account.

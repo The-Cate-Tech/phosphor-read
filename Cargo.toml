@@ -1,0 +1,33 @@
+[package]
+name = "phosphor-read"
+version = "0.1.0"
+edition = "2024"
+authors = ["Dennis Walter Godowsky"]
+license = "GPL-3.0-or-later"
+description = "Read PDFs and do the things people get stuck on: fill forms, sign, annotate, merge, split. Part of the Phosphor suite."
+repository = "https://github.com/The-Cate-Tech/phosphor-read"
+readme = "README.md"
+rust-version = "1.92"
+
+[dependencies]
+adw = { version = "0.9", package = "libadwaita", features = ["v1_5"] }
+async-channel = "2"
+cairo = { version = "0.22", package = "cairo-rs", features = ["png"] }
+chacha20poly1305 = "0.10"
+dirs = "6"
+gio = "0.22"
+glib = "0.22"
+gtk = { version = "0.11", package = "gtk4", features = ["v4_12"] }
+libsecret = "0.9"
+poppler-rs = { version = "0.26", features = ["v22_7"] }
+poppler-sys-rs = { version = "0.26", features = ["v22_7"] }
+rand = "0.8"
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+
+[profile.release]
+opt-level = 3
+lto = "thin"
+codegen-units = 1
+panic = "abort"
+strip = true
