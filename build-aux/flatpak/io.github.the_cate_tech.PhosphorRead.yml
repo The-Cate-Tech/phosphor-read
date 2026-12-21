@@ -84,6 +84,8 @@ modules:
 
   - name: qpdf
     buildsystem: cmake-ninja
+    # qpdf refuses an in-source build (CMakeLists.txt:161).
+    builddir: true
     config-opts:
       - -DCMAKE_BUILD_TYPE=Release
       - -DBUILD_STATIC_LIBS=OFF
