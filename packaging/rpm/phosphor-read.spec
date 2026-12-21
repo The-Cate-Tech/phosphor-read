@@ -15,6 +15,11 @@
 
 %bcond_without check
 
+# The release profile strips the binary (Cargo.toml: strip = true), so there
+# is no debug info for rpmbuild to split out; without this the build fails on
+# an empty debugsource package.
+%global debug_package %{nil}
+
 Name:           phosphor-read
 Version:        0.1.0
 Release:        1%{?dist}
