@@ -1,122 +1,37 @@
-name: Release
+# Releases: GitHub only makes an empty DRAFT.
+#
+# Every release file (AppImage, RPM, Flatpak, tarballs, SHA256SUMS) is built
+# and tested on Rocky Linux (Petra) and uploaded to this draft, then the
+# draft is published by hand. GitHub never builds release files itself, so
+# the files people download are exactly the ones that were tested, and the
+# checksums always match.
+name: Draft release
 
-# Push a tag like v0.1.0 to build every package and attach them to a GitHub
-# release: AppImage, RPM (el10), .deb (Debian stable), Flatpak bundle, source
-# and vendored tarballs, and SHA256SUMS. The Arch PKGBUILD is in
-# packaging/arch for the AUR.
 on:
   push:
-    tags: ["v*"]
-  workflow_dispatch:
+    tags: ['v*']
 
 permissions:
   contents: write
 
 jobs:
-  dist:
+  draft:
     runs-on: ubuntu-24.04
     steps:
       - uses: actions/checkout@v4
-      - uses: dtolnay/rust-toolchain@stable
-      - run: bash build-aux/make-dist.sh
-      - uses: actions/upload-artifact@v4
-        with: { name: dist, path: dist/* }
-
-  appimage:
-    runs-on: ubuntu-24.04
-    steps:
-      - uses: actions/checkout@v4
-      - name: System libraries
-        run: |
-          sudo sed -i 's/^Types: deb$/Types: deb deb-src/' /etc/apt/sources.list.d/ubuntu.sources
-          sudo apt-get update
-          sudo apt-get install -y libgtk-4-dev libadwaita-1-dev libpoppler-glib-dev \
-            libsecret-1-dev qpdf pkg-config wget file librsvg2-dev dpkg-dev
-      - uses: dtolnay/rust-toolchain@stable
-      - uses: Swatinem/rust-cache@v2
-      - run: bash build-aux/appimage/build-appimage.sh
+      - name: Create an empty draft (files come from Petra)
         env:
-          WITH_SOURCES: "1"
-      - uses: actions/upload-artifact@v4
-        with:
-          name: appimage
-          path: |
-            build-aux/appimage/*.AppImage
-            build-aux/appimage/phosphor-read-bundled-sources-*.tar
-
-  rpm:
-    needs: dist
-    runs-on: ubuntu-24.04
-    container: rockylinux/rockylinux:10
-    steps:
-      - run: dnf install -y dnf-plugins-core && dnf config-manager --set-enabled crb
-      - run: dnf install -y rpm-build make gcc gtk4-devel libadwaita-devel poppler-glib-devel libsecret-devel qpdf desktop-file-utils libappstream-glib xz cargo rust
-      - uses: actions/download-artifact@v4
-        with: { name: dist, path: dist }
-      - name: Rust new enough?
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ github.ref_name }}
+          REPO_NAME: ${{ github.event.repository.name }}
         run: |
-          need=1.92; have=$(rustc --version | awk '{print $2}')
-          if [ "$(printf '%s\n%s\n' "$need" "$have" | sort -V | head -1)" != "$need" ]; then
-            curl --proto '=https' --tlsv1.2 -sSf https://sh.rustup.rs | sh -s -- -y --profile minimal
-            echo "$HOME/.cargo/bin" >> "$GITHUB_PATH"
-            echo "RPM_RUST_FROM_PATH=--define=_rust_from_path 1" >> "$GITHUB_ENV"
+          if gh release view "$TAG" >/dev/null 2>&1; then
+            echo "Release $TAG already exists; leaving it alone."
+            exit 0
           fi
-      - run: rpmbuild -ta ${RPM_RUST_FROM_PATH:+"$RPM_RUST_FROM_PATH"} dist/phosphor-read-*-vendored.tar.xz
-      - run: mkdir out && cp ~/rpmbuild/RPMS/*/*.rpm ~/rpmbuild/SRPMS/*.rpm out/
-      - uses: actions/upload-artifact@v4
-        with: { name: rpm, path: out/* }
-
-  deb:
-    needs: dist
-    runs-on: ubuntu-24.04
-    container: debian:stable
-    steps:
-      - run: apt-get update && apt-get install -y build-essential debhelper devscripts curl xz-utils libgtk-4-dev libadwaita-1-dev libpoppler-glib-dev libsecret-1-dev qpdf pkgconf
-      - uses: actions/download-artifact@v4
-        with: { name: dist, path: dist }
-      - name: Rust (Debian stable's rustc is older than 1.92)
-        run: |
-          curl --proto '=https' --tlsv1.2 -sSf https://sh.rustup.rs | sh -s -- -y --profile minimal
-          echo "$HOME/.cargo/bin" >> "$GITHUB_PATH"
-      - name: Build
-        run: |
-          tar xf dist/phosphor-read-*-vendored.tar.xz
-          cd phosphor-read-*/
-          cp -r packaging/debian debian
-          dpkg-buildpackage -b -us -uc -d
-          mkdir -p ../out && cp ../*.deb ../out/
-      - uses: actions/upload-artifact@v4
-        with: { name: deb, path: out/* }
-
-  flatpak:
-    runs-on: ubuntu-24.04
-    container:
-      image: ghcr.io/flathub-infra/flatpak-github-actions:freedesktop-25.08
-      options: --privileged
-    steps:
-      - uses: actions/checkout@v4
-      - uses: flatpak/flatpak-github-actions/flatpak-builder@v6
-        with:
-          bundle: phosphor-read.flatpak
-          manifest-path: build-aux/flatpak/io.github.the_cate_tech.PhosphorRead.yml
-          cache-key: flatpak-builder-${{ github.sha }}
-
-  publish:
-    # The AppImage and RPM are the main downloads: publish even if another
-    # job fails, so a tag never ends up as a release with nothing attached.
-    if: always() && startsWith(github.ref, 'refs/tags/') && needs.appimage.result == 'success'
-    needs: [dist, appimage, rpm, deb, flatpak]
-    runs-on: ubuntu-24.04
-    steps:
-      - uses: actions/checkout@v4
-      - uses: actions/download-artifact@v4
-        with:
-          path: assets
-          merge-multiple: true
-      - run: cp packaging/arch/PKGBUILD assets/ 2>/dev/null || true
-      - name: One SHA256SUMS for everything
-        run: cd assets && rm -f SHA256SUMS && sha256sum * > SHA256SUMS
-      - uses: softprops/action-gh-release@v2
-        with:
-          files: assets/*
-          generate_release_notes: true
+          notes=""
+          if [ -f CHANGELOG.md ]; then
+            notes=$(awk -v v="${TAG#v}" '/^## /{p = index($0, v) > 0; next} p' CHANGELOG.md)
+          fi
+          [ -n "$notes" ] || notes="Release $TAG. Files are built and tested on Rocky Linux, then attached here."
+          gh release create "$TAG" --draft --verify-tag --title "$REPO_NAME $TAG" --notes "$notes"
