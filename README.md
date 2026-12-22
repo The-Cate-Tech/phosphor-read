@@ -85,7 +85,7 @@ Alt+1…4 Select / Highlight / Note / Sign.
 ## Docs
 
 [Privacy](docs/PRIVACY.md) · [Decisions](docs/DECISIONS.md) · [Licensing](docs/LICENSING.md) ·
-[Testing](docs/TESTING.md) · [Building](docs/BUILDING.md) · [Changelog](CHANGELOG.md) ·
+[Testing](docs/TESTING.md) · [Roadmap](docs/ROADMAP.md) · [Building](docs/BUILDING.md) · [Changelog](CHANGELOG.md) ·
 [Trademarks](TRADEMARKS.md) · [Third-party software](THIRD-PARTY.md)
 
 ## Licence
