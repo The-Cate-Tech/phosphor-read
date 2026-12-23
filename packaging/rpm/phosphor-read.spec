@@ -4,7 +4,7 @@
 # RPM for RHEL 10 / Rocky 10 / AlmaLinux 10 and Fedora (Copr-ready).
 # The reference build: on a clean Rocky 10.3,
 #   make dist                                  (or download the -vendored tarball)
-#   rpmbuild -ta dist/phosphor-read-0.1.0-vendored.tar.xz
+#   rpmbuild -ta dist/phosphor-read-0.1.1-vendored.tar.xz
 # Builds offline from the vendored crates; no network during the build.
 #
 # Rocky 10: poppler-glib-devel and libadwaita-devel are in CRB
@@ -21,7 +21,7 @@
 %global debug_package %{nil}
 
 Name:           phosphor-read
-Version:        0.1.0
+Version:        0.1.1
 Release:        1%{?dist}
 Summary:        Fill, sign, annotate, merge and split PDFs
 # Phosphor Read is GPL-3.0-or-later; the bundled (vendored, statically linked)
@@ -52,8 +52,10 @@ Requires:       gtk4%{?_isa} >= 4.12
 Requires:       libadwaita%{?_isa} >= 1.5
 Requires:       poppler-glib%{?_isa} >= 22.07
 Requires:       libsecret%{?_isa}
-# Page tools (merge, split, rotate, compress) run the qpdf program.
-Requires:       qpdf
+# Page tools (merge, split, rotate, compress) run the qpdf program. On EL10 qpdf is only in CRB,
+# which is off by default, so requiring it stopped the install. Without it, Read greys those tools
+# out and says how to add them.
+Recommends:     qpdf
 Requires:       hicolor-icon-theme
 
 %description
@@ -92,5 +94,9 @@ appstream-util validate-relax --nonet %{buildroot}%{_metainfodir}/io.github.the_
 %{_datadir}/icons/hicolor/*/apps/io.github.the_cate_tech.PhosphorRead.*
 
 %changelog
+* Wed Dec 23 2026 Dennis Walter Godowsky - 0.1.1-1
+- Recommend qpdf instead of requiring it, so Read installs on a standard Rocky or RHEL 10
+- Store listing: shorter summary, brand colours, new pictures
+
 * Sat Dec 19 2026 Dennis Walter Godowsky - 0.1.0-1
 - First release

@@ -903,7 +903,7 @@ pub fn page_tools(a: &Rc<App>) {
     if !have_qpdf {
         let g = adw::PreferencesGroup::builder()
             .title("qpdf is needed")
-            .description("Page tools use the qpdf program. Install it, then reopen this window:\n  Rocky/Fedora: sudo dnf install qpdf\n  Debian/Ubuntu: sudo apt install qpdf\n  Arch: sudo pacman -S qpdf")
+            .description("Page tools use the qpdf program. Install it, then reopen this window:\n  Rocky/Alma: sudo dnf install --enablerepo=crb qpdf\n  Fedora: sudo dnf install qpdf\n  Debian/Ubuntu: sudo apt install qpdf\n  Arch: sudo pacman -S qpdf")
             .build();
         page.add(&g);
     }

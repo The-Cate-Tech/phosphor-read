@@ -1,5 +1,13 @@
 # Changelog
 
+## 0.1.1 — 2026-12-23
+
+- The RPM installs on a standard Rocky, Alma or RHEL 10. 0.1.0 stopped with "nothing provides
+  qpdf" there, because qpdf is in the CRB repository, which is off by default. It is now
+  recommended instead of required: Fedora still installs it by itself, and on Rocky the page
+  tools (merge, split, rotate, compress) turn on after `sudo dnf install --enablerepo=crb qpdf`.
+- Store listing: shorter summary, brand colours, new pictures.
+
 ## 0.1.0 — 2026-12-19
 
 First release.

@@ -8,7 +8,7 @@ A PDF reader that does the things people actually get stuck on: **fill forms, si
 annotate, merge, split.** No account, no telemetry, and nothing leaves your computer
 unless you send it. Part of the Phosphor suite from Cate-Tech.
 
-![A form being filled, with a highlight and a note](docs/screenshots/main.png)
+![A rental form being filled in](docs/screenshots/form.png)
 
 ## What it does
 
@@ -62,7 +62,9 @@ Rocky / RHEL 10 is the main target and is tested first. Every release has:
 | `phosphor-read-<v>.tar.gz`, `-vendored.tar.xz` | Source; the vendored one builds offline |
 | `SHA256SUMS` | Check your download: `sha256sum -c SHA256SUMS --ignore-missing` |
 
-The page tools need **qpdf**; the RPM, .deb, PKGBUILD, AppImage and Flatpak all bring it.
+The page tools need **qpdf**. The .deb, PKGBUILD, AppImage and Flatpak bring it, and so does the RPM on
+Fedora. On Rocky, Alma and RHEL 10 add it with `sudo dnf install --enablerepo=crb qpdf` (on RHEL the
+repository is called codeready-builder).
 
 ### Build from source
 

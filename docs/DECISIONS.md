@@ -101,3 +101,8 @@ rust-toolset is older, the spec builds with rustup's toolchain via
 
 **D-22 Never run as root.** The binary refuses (suite rule). Read needs no privileged
 steps, so there's no polkit helper.
+
+**D-23 The RPM recommends qpdf instead of requiring it** (2026-12-23). On EL10 qpdf is only in CRB,
+which is off by default, so `dnf install` and GNOME Software refused 0.1.0 on a standard Rocky.
+Read already greys out the page tools when qpdf is missing. Licensing is unchanged: qpdf
+(Apache-2.0) is a separate program Read runs, and it isn't in the RPM.

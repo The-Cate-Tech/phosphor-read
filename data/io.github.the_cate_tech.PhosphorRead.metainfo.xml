@@ -5,9 +5,9 @@
   <metadata_license>CC0-1.0</metadata_license>
   <project_license>GPL-3.0-or-later</project_license>
   <name>Phosphor Read</name>
-  <summary>Fill, sign, annotate, merge and split PDFs</summary>
+  <summary>Fill, sign and annotate PDFs</summary>
   <developer id="io.github.the_cate_tech">
-    <name>Cate-Tech</name>
+    <name>Dennis Godowsky (Cate-Tech)</name>
   </developer>
   <description>
     <p>
@@ -31,20 +31,6 @@
   <url type="homepage">https://github.com/The-Cate-Tech/phosphor-read</url>
   <url type="bugtracker">https://github.com/The-Cate-Tech/phosphor-read/issues</url>
   <url type="vcs-browser">https://github.com/The-Cate-Tech/phosphor-read</url>
-  <screenshots>
-    <screenshot type="default">
-      <caption>A form being filled, with a highlight and a note</caption>
-      <image>https://raw.githubusercontent.com/The-Cate-Tech/phosphor-read/main/docs/screenshots/main.png</image>
-    </screenshot>
-    <screenshot>
-      <caption>Night page and search</caption>
-      <image>https://raw.githubusercontent.com/The-Cate-Tech/phosphor-read/main/docs/screenshots/night-search.png</image>
-    </screenshot>
-    <screenshot>
-      <caption>Page tools</caption>
-      <image>https://raw.githubusercontent.com/The-Cate-Tech/phosphor-read/main/docs/screenshots/page-tools.png</image>
-    </screenshot>
-  </screenshots>
   <content_rating type="oars-1.1"/>
   <provides>
     <mediatype>application/pdf</mediatype>
@@ -58,7 +44,30 @@
     <control>keyboard</control>
     <control>touch</control>
   </supports>
+  <screenshots>
+    <screenshot type="default">
+      <caption>Fill in a form and keep the original unchanged</caption>
+      <image type="source" width="1048" height="808">https://raw.githubusercontent.com/The-Cate-Tech/phosphor-read/main/docs/screenshots/form.png</image>
+    </screenshot>
+    <screenshot>
+      <caption>Read on a dark page at night</caption>
+      <image type="source" width="1176" height="858">https://raw.githubusercontent.com/The-Cate-Tech/phosphor-read/main/docs/screenshots/night-search.png</image>
+    </screenshot>
+    <screenshot>
+      <caption>Merge, split, reorder and rotate pages</caption>
+      <image type="source" width="1176" height="858">https://raw.githubusercontent.com/The-Cate-Tech/phosphor-read/main/docs/screenshots/page-tools.png</image>
+    </screenshot>
+  </screenshots>
+  <branding>
+    <color type="primary" scheme_preference="light">#8ff0b5</color>
+    <color type="primary" scheme_preference="dark">#17613c</color>
+  </branding>
   <releases>
+    <release version="0.1.1" date="2026-12-23">
+      <description>
+        <p>Installs on a standard Rocky, Alma or RHEL 10. There, the page tools turn on once the qpdf program is added.</p>
+      </description>
+    </release>
     <release version="0.1.0" date="2026-12-19">
       <description>
         <p>First release: viewing, search, outline, Night page, form filling, highlights, notes,
