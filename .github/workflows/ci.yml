@@ -24,9 +24,11 @@ jobs:
       - run: cargo test --locked
       - run: cargo build --locked --release
       - name: Selftest with no network (zero telemetry, tested not claimed)
-        run: unshare -rn ./target/release/phosphor-read --selftest
+        # Ubuntu's runners don't let a normal user cut its own network, so root
+        # does that and then steps back down.
+        run: sudo unshare -n sudo -u "$USER" ./target/release/phosphor-read --selftest
       - name: Tool schema is valid JSON
-        run: unshare -rn ./target/release/phosphor-read --tool-schema | python3 -m json.tool > /dev/null
+        run: sudo unshare -n sudo -u "$USER" ./target/release/phosphor-read --tool-schema | python3 -m json.tool > /dev/null
       - name: Desktop file and metainfo
         run: |
           desktop-file-validate data/io.github.the_cate_tech.PhosphorRead.desktop
