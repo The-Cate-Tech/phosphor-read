@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.1.2 — 2026-12-24
+
+- The RPM installs on computers that already have qpdf or its library, which is most Rocky, Alma
+  and RHEL 10 desktops, because printing uses it. 0.1.1 stopped there with "conflicts with file
+  from package qpdf-libs". Nothing was changed on computers where it stopped.
+- The RPM now uses the system's qpdf library, so security fixes for it arrive with system updates.
+
 ## 0.1.1 — 2026-12-23
 
 **If you signed anything with 0.1.0 on Rocky, RHEL or Alma 10, open the saved copy and check it.**

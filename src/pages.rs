@@ -43,10 +43,7 @@ pub fn qpdf_cmd() -> Command {
         .is_some_and(|p| std::env::split_paths(&p).any(|d| d.join("qpdf").is_file()));
     let carried = Path::new(CARRIED).join("qpdf");
     if !on_path && carried.is_file() {
-        let mut c = Command::new(carried);
-        // Only for qpdf itself: its library sits beside it.
-        c.env("LD_LIBRARY_PATH", CARRIED);
-        return c;
+        return Command::new(carried);
     }
     Command::new("qpdf")
 }

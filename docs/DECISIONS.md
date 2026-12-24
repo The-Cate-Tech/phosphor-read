@@ -125,3 +125,11 @@ compressed objects. The original keeps its XFA. A digitally signed file skips qp
 rewriting it would break the signature. This replaces part of D-14.
 
 **D-27 No typing-to-search** (2026-12-23). In a form app, stray typing opened search. Ctrl+F does it.
+
+**D-28 Carry only the qpdf program, not its library** (2026-12-24, changes D-23). 0.1.1's RPM also
+carried `libqpdf`, and both files' build-ID links clashed with Rocky's qpdf packages. That hit most
+desktops, because printing (libcupsfilters) needs `qpdf-libs`. The library turned out to be in
+AppStream; only the program is in CRB. So the el10 RPM requires `qpdf-libs`, carries the 20 kB
+program and makes no build-ID links. Library security fixes now come from the system, so D-23's
+"a fix means a new Read release" no longer applies to them. The RPM is now tested on systems with
+no qpdf, with only the library, with the full package, and with qpdf added or removed afterwards.

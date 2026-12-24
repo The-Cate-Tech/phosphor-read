@@ -63,6 +63,11 @@
     <color type="primary" scheme_preference="dark">#17613c</color>
   </branding>
   <releases>
+    <release version="0.1.2" date="2026-12-24">
+      <description>
+        <p>Installs on computers that already have the qpdf library, where 0.1.1 stopped with a file conflict.</p>
+      </description>
+    </release>
     <release version="0.1.1" date="2026-12-23">
       <description>
         <p>If you signed a PDF with 0.1.0 on Rocky, Alma or RHEL 10, check the saved copy: the signature could be missing from it. That is fixed.</p>

@@ -4,7 +4,7 @@
 # RPM for RHEL 10 / Rocky 10 / AlmaLinux 10 and Fedora (Copr-ready).
 # The reference build: on a clean Rocky 10.3,
 #   make dist                                  (or download the -vendored tarball)
-#   rpmbuild -ta dist/phosphor-read-0.1.1-vendored.tar.xz
+#   rpmbuild -ta dist/phosphor-read-0.1.2-vendored.tar.xz
 # Builds offline from the vendored crates; no network during the build.
 #
 # Rocky 10: poppler-glib-devel and libadwaita-devel are in CRB
@@ -15,11 +15,9 @@
 
 %bcond_without check
 
-%if 0%{?rhel}
-# The carried library is private: don't offer it to other packages, and don't ask for it.
-%global __provides_exclude_from ^%{_libexecdir}/phosphor-read/.*$
-%global __requires_exclude ^libqpdf\\.so.*$
-%endif
+# The carried qpdf program is the distribution's own file, so its build ID is the same as in the
+# qpdf package. Linking it in /usr/lib/.build-id too made the two packages conflict (0.1.1).
+%global _build_id_links none
 
 # The release profile strips the binary (Cargo.toml: strip = true), so there
 # is no debug info for rpmbuild to split out; without this the build fails on
@@ -27,7 +25,7 @@
 %global debug_package %{nil}
 
 Name:           phosphor-read
-Version:        0.1.1
+Version:        0.1.2
 Release:        1%{?dist}
 Summary:        Fill, sign and annotate PDFs
 # Phosphor Read is GPL-3.0-or-later; the bundled (vendored, statically linked)
@@ -58,11 +56,13 @@ Requires:       poppler-glib%{?_isa} >= 22.07
 Requires:       libsecret%{?_isa}
 # GTK 4 stops at start without libGLESv2.so.2 but doesn't ask for it.
 Requires:       libglvnd-gles%{?_isa}
-# Page tools (merge, split, rotate, compress) and saving run the qpdf program. On EL10 qpdf is only
-# in CRB, which is off by default, so there this package carries its own copy (3 MB, unmodified,
-# from the distribution's qpdf package). Read uses the system's qpdf when there is one.
+# Page tools (merge, split, rotate, compress) and saving run the qpdf program. On EL10 its library
+# is in AppStream but the program is only in CRB, which is off by default. So there this package
+# carries the program (20 kB, unmodified, from the distribution's qpdf package) and uses the
+# system's library, which keeps getting the system's security updates.
 %if 0%{?rhel}
-Provides:       bundled(qpdf) = %(rpm -q --qf '%%{version}' qpdf-libs 2>/dev/null || echo 0)
+Requires:       qpdf-libs%{?_isa}
+Provides:       bundled(qpdf) = %(rpm -q --qf '%%{version}' qpdf 2>/dev/null || echo 0)
 %else
 Requires:       qpdf
 %endif
@@ -87,7 +87,6 @@ cargo build --release --offline --frozen
 %make_install PREFIX=%{_prefix} CARGO_FLAGS="--offline --frozen"
 %if 0%{?rhel}
 install -Dm755 %{_bindir}/qpdf %{buildroot}%{_libexecdir}/%{name}/qpdf
-install -m755 %{_libdir}/libqpdf.so.29 %{buildroot}%{_libexecdir}/%{name}/libqpdf.so.29
 mkdir -p licenses-qpdf
 cp %{_datadir}/licenses/qpdf-libs/* licenses-qpdf/
 %endif
@@ -114,6 +113,10 @@ appstream-util validate-relax --nonet %{buildroot}%{_metainfodir}/io.github.the_
 %{_datadir}/icons/hicolor/*/apps/io.github.the_cate_tech.PhosphorRead.*
 
 %changelog
+* Thu Dec 24 2026 Dennis Walter Godowsky - 0.1.2-1
+- Installs beside qpdf and qpdf-libs, which 0.1.1 conflicted with
+- Uses the system's qpdf library; only the small qpdf program is carried
+
 * Wed Dec 23 2026 Dennis Walter Godowsky - 0.1.1-1
 - Carry qpdf on RHEL and its rebuilds, so Read installs and works fully on a standard system
 - Form fields sit in the right place on rotated pages; many other fixes, see CHANGELOG.md
