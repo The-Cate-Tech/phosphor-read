@@ -27,8 +27,8 @@ Phosphor Read — fill, sign, annotate, merge and split PDFs
 Usage: phosphor-read [FILE.pdf]
        phosphor-read --selftest      run the built-in checks (no display, no network)
        phosphor-read --tool-schema   print the Phosphor bus tools (OpenAI-style JSON)
-       phosphor-read --write-sample FILE.pdf
-                                     write a small test form (for TESTING.md)
+       phosphor-read --write-sample FILE.pdf [tricky|rotated|long]
+                                     write a test PDF (for TESTING.md)
        phosphor-read --version
 ";
 
@@ -52,7 +52,20 @@ fn main() -> glib::ExitCode {
                 eprintln!("{out} already exists; not overwriting it.");
                 return glib::ExitCode::FAILURE;
             }
-            return match std::fs::write(out, fixture::sample_pdf()) {
+            let tricky = |rotate| {
+                fixture::tricky_pdf(fixture::Tricky {
+                    rotate,
+                    crop: rotate != 0,
+                    xfa: rotate == 0,
+                })
+            };
+            let data = match args.get(2).map(String::as_str) {
+                Some("tricky") => tricky(0),
+                Some("rotated") => tricky(90),
+                Some("long") => fixture::long_pdf(500),
+                _ => fixture::sample_pdf(),
+            };
+            return match std::fs::write(out, data) {
                 Ok(()) => glib::ExitCode::SUCCESS,
                 Err(e) => {
                     eprintln!("{e}");
@@ -95,6 +108,7 @@ fn main() -> glib::ExitCode {
         let state = state.clone();
         app.connect_open(move |app, files, _| {
             let path: Option<PathBuf> = files.first().and_then(|f| f.path());
+            let extra = files.len().saturating_sub(1);
             let existing = state.borrow().clone();
             match existing {
                 Some(a) => {
@@ -104,6 +118,13 @@ fn main() -> glib::ExitCode {
                     a.win.present();
                 }
                 None => *state.borrow_mut() = Some(window::build(app, path)),
+            }
+            if extra > 0
+                && let Some(a) = state.borrow().as_ref()
+            {
+                a.toast(&format!(
+                    "Opened the first file. Read shows one PDF at a time, so {extra} more didn't open."
+                ));
             }
         });
     }

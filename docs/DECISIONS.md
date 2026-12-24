@@ -102,7 +102,26 @@ rust-toolset is older, the spec builds with rustup's toolchain via
 **D-22 Never run as root.** The binary refuses (suite rule). Read needs no privileged
 steps, so there's no polkit helper.
 
-**D-23 The RPM recommends qpdf instead of requiring it** (2026-12-23). On EL10 qpdf is only in CRB,
-which is off by default, so `dnf install` and GNOME Software refused 0.1.0 on a standard Rocky.
-Read already greys out the page tools when qpdf is missing. Licensing is unchanged: qpdf
-(Apache-2.0) is a separate program Read runs, and it isn't in the RPM.
+**D-23 The RPM for Rocky and RHEL carries qpdf** (2026-12-23). On EL10 qpdf is only in CRB, which
+is off by default, so requiring it made 0.1.0 impossible to install from GNOME Software. Only
+recommending it would leave page tools greyed out until someone used a terminal. So the el10
+package includes the distribution's unmodified `qpdf` and `libqpdf` (3 MB, Apache-2.0, licence and
+notice included) in `/usr/libexec/phosphor-read`. The system's qpdf is used when there is one,
+because it gets the system's security updates; the carried one is only as new as our last build, so
+**a qpdf security fix means a new Read release**. On Fedora qpdf is simply required.
+
+**D-24 Older Poppler loses a stamp's picture** (2026-12-23). With 24.02, changing anything on a
+stamp after giving it an image saves it without the image. The image is now set last. The selftest
+compares pixels of the page on screen with the saved file, for every kind of mark, because 0.1.0's
+check only asked whether a stamp was there.
+
+**D-25 Rotated form fields are matched to their annotations** (2026-12-23). Poppler reports field
+rectangles before /Rotate and doesn't expose the angle. Each field is also a widget annotation,
+whose rectangle is correct, so Read picks the turn that lines them up.
+
+**D-26 XFA is removed from saved copies of hybrid forms** (2026-12-23). Otherwise Adobe Reader
+prefers the untouched XFA and shows an empty form. Done with qpdf, which also finds XFA inside
+compressed objects. The original keeps its XFA. A digitally signed file skips qpdf entirely, since
+rewriting it would break the signature. This replaces part of D-14.
+
+**D-27 No typing-to-search** (2026-12-23). In a form app, stray typing opened search. Ctrl+F does it.

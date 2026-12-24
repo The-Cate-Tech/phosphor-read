@@ -55,19 +55,36 @@ fn active_profile(a: &App) -> Result<Profile, String> {
         .unwrap_or_else(|| list[0].clone()))
 }
 
+/// Run something that needs saved profiles, once the keyring is awake.
+///
+/// If the keyring is locked, reading a key makes the desktop ask for a password
+/// and wait. Done here, on another thread, so the window stays alive meanwhile;
+/// after this the quick reads on the main thread find it unlocked.
+pub fn with_keyring(a: &Rc<App>, then: impl FnOnce(&Rc<App>) + 'static) {
+    if !a.settings.borrow().autofill || store().ids().is_empty() {
+        return then(a);
+    }
+    let a = a.clone();
+    glib::spawn_future_local(async move {
+        let _ = gio::spawn_blocking(|| {
+            let _ = store().load_all();
+        })
+        .await;
+        then(&a);
+    });
+}
+
 pub fn active_profile_keys(a: &App) -> Vec<String> {
     active_profile(a)
-        .map(|p| {
-            p.fields
-                .iter()
-                .filter(|(_, v)| !v.is_empty())
-                .map(|(k, _)| k.clone())
-                .collect()
-        })
+        .map(|p| p.usable_keys())
         .unwrap_or_default()
 }
 
 pub fn profiles(a: &Rc<App>) {
+    with_keyring(a, show_profiles);
+}
+
+fn show_profiles(a: &Rc<App>) {
     let dlg = adw::PreferencesDialog::builder()
         .title("Autofill Profiles")
         .search_enabled(false)
@@ -122,17 +139,32 @@ fn rebuild_profiles(
         let again = again.clone();
         sw.connect_active_notify(move |sw| {
             let want = sw.is_active();
-            if want && let Err(e) = keyring_probe() {
-                sw.set_active(false);
-                alert(&a, "Keyring Not Available", &e);
+            if want == a.settings.borrow().autofill {
                 return;
             }
-            {
-                let mut s = a.settings.borrow_mut();
-                s.autofill = want;
-                s.save();
-            }
-            again();
+            let (a, again, sw) = (a.clone(), again.clone(), sw.clone());
+            // The keyring may stop to ask for its password, so check it off the
+            // main thread, or the window would freeze until it's answered.
+            sw.set_sensitive(false);
+            glib::spawn_future_local(async move {
+                if want {
+                    let probe = gio::spawn_blocking(keyring_probe).await;
+                    if let Err(e) = probe
+                        .unwrap_or_else(|_| Err("The keyring check stopped unexpectedly.".into()))
+                    {
+                        sw.set_sensitive(true);
+                        sw.set_active(false);
+                        alert(&a, "Keyring Not Available", &e);
+                        return;
+                    }
+                }
+                {
+                    let mut s = a.settings.borrow_mut();
+                    s.autofill = want;
+                    s.save();
+                }
+                again();
+            });
         });
     }
     intro.add(&sw);
@@ -410,6 +442,10 @@ fn keyring_probe() -> Result<(), String> {
 
 /// Field → profile key guesses for the open form, then a preview.
 pub fn fill_from_profile(a: &Rc<App>) {
+    with_keyring(a, show_fill);
+}
+
+fn show_fill(a: &Rc<App>) {
     let fields = match a.pdf.borrow().as_ref() {
         Some(p) => p.fields(),
         None => return,
@@ -556,7 +592,7 @@ pub fn preview_fill(
         let n = applied.len();
         if n > 0 {
             a2.undo.borrow_mut().push(Undo::Fill { old });
-            a2.marks.borrow_mut().filled = true;
+            a2.filled.set(true);
             a2.set_dirty(true);
             a2.invalidate();
             a2.refresh_fields();
@@ -573,6 +609,10 @@ pub fn preview_fill(
 
 /// After filling by hand: offer to keep the answers in the profile.
 pub fn save_to_profile(a: &Rc<App>) {
+    with_keyring(a, show_save_to_profile);
+}
+
+fn show_save_to_profile(a: &Rc<App>) {
     let profile = match active_profile(a) {
         Ok(p) => p,
         Err(e) => return alert(a, "Autofill", &e),
@@ -596,7 +636,8 @@ pub fn save_to_profile(a: &Rc<App>) {
             continue;
         }
         if let Some(k) = profiles::guess_key(&f.name, &f.label)
-            && profile.get(k) != Some(f.value.as_str())
+            && k != profiles::CITY_LINE
+            && profile.get(k).as_deref() != Some(f.value.as_str())
             && !rows.iter().any(|(kk, _): &(String, String)| kk == k)
         {
             rows.push((k.to_string(), f.value.clone()));
@@ -903,7 +944,7 @@ pub fn page_tools(a: &Rc<App>) {
     if !have_qpdf {
         let g = adw::PreferencesGroup::builder()
             .title("qpdf is needed")
-            .description("Page tools use the qpdf program. Install it, then reopen this window:\n  Rocky/Alma: sudo dnf install --enablerepo=crb qpdf\n  Fedora: sudo dnf install qpdf\n  Debian/Ubuntu: sudo apt install qpdf\n  Arch: sudo pacman -S qpdf")
+            .description("Page tools use the qpdf program. Install it, then reopen this window:\n  Rocky/Alma: sudo dnf install --enablerepo=crb qpdf (the RPM already has it)\n  Fedora: sudo dnf install qpdf\n  Debian/Ubuntu: sudo apt install qpdf\n  Arch: sudo pacman -S qpdf")
             .build();
         page.add(&g);
     }
@@ -1211,8 +1252,12 @@ pub fn page_tools(a: &Rc<App>) {
                 a.toast("Add at least two files to merge.");
                 return;
             }
-            let first = list[0].clone();
-            let first_for_name = first.clone();
+            let first_for_name = list[0].clone();
+            // If the open PDF is locked, qpdf needs its password for that file.
+            let (input, password) = match a.pdf.borrow().as_ref() {
+                Some(p) if list.contains(&p.path) => (p.path.clone(), p.password.clone()),
+                _ => (list[0].clone(), None),
+            };
             let a2 = a.clone();
             choose_output(&a, &first_for_name, "merged", move |out| {
                 spawn_job(
@@ -1221,8 +1266,8 @@ pub fn page_tools(a: &Rc<App>) {
                         inputs: list.clone(),
                     },
                     Run {
-                        input: first.clone(),
-                        password: None,
+                        input: input.clone(),
+                        password: password.clone(),
                         n_pages: 0,
                         output: out,
                     },
@@ -1521,7 +1566,7 @@ pub fn about(a: &Rc<App>) {
     let d = adw::AboutDialog::builder()
         .application_name("Phosphor Read")
         .application_icon(APP_ID)
-        .developer_name("Dennis Walter Godowsky")
+        .developer_name("Dennis Godowsky, a.k.a. Cate-Tech")
         .version(env!("CARGO_PKG_VERSION"))
         .website("https://github.com/The-Cate-Tech/phosphor-read")
         .issue_url("https://github.com/The-Cate-Tech/phosphor-read/issues")
@@ -1556,13 +1601,16 @@ pub fn shortcuts(a: &Rc<App>) {
         ("Save a copy", "Ctrl+S"),
         ("Search", "Ctrl+F"),
         ("Undo last mark or autofill", "Ctrl+Z"),
-        ("Zoom in / out", "Ctrl+= / Ctrl+−"),
+        ("Zoom in / out", "Ctrl+= / Ctrl+−, or Ctrl+scroll"),
         ("Fit width", "Ctrl+0"),
         ("Night page", "Ctrl+Shift+N"),
         ("Pages and outline", "F9"),
         ("Page tools", "Ctrl+P"),
         ("Select / Highlight / Note / Sign", "Alt+1 … Alt+4"),
-        ("Close", "Ctrl+W"),
+        ("Copy selected text", "Ctrl+C"),
+        ("Scroll by page", "Page Up / Page Down"),
+        ("First / last page", "Home / End"),
+        ("Close", "Ctrl+W or Ctrl+Q"),
     ];
     let g = adw::PreferencesGroup::new();
     for (t, k) in rows {

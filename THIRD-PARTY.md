@@ -18,7 +18,7 @@ docs/LICENSING.md.
 
 | Program | Licence | Use |
 |---|---|---|
-| qpdf | Apache-2.0 | Merge, split, reorder, rotate, delete pages, compress, compact saved copies |
+| qpdf (a copy is in the el10 RPM, AppImage and Flatpak) | Apache-2.0 | Merge, split, reorder, rotate, delete pages, compress, compact saved copies |
 
 ## Not used, on purpose
 

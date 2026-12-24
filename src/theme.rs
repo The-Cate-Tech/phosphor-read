@@ -66,21 +66,26 @@ listview.pr-pages > row:hover, listview.pr-pages > row:selected {{ background: t
 .pr-thumb {{ border: 1px solid rgba(255,255,255,0.14); }}
 .pr-thumbs > row:selected .pr-thumb {{ border: 2px solid {ok}; }}
 .pr-thumb-label {{ font-feature-settings: "tnum"; }}
-.pr-field {{ min-height: 0; padding: 0 3px; border-radius: 2px; background-color: rgba(232,240,255,0.92);
+.pr-field {{ min-height: 0; padding: 0 3px; border-radius: 2px; background-color: #e8f0ff;
              color: #000; caret-color: #000; box-shadow: inset 0 -2px {ok}; }}
-.pr-field.night {{ background-color: rgba(23,26,33,0.95); color: #e3e6ec; caret-color: #e3e6ec; }}
+.pr-field.night {{ background-color: #171a21; color: #e3e6ec; caret-color: #e3e6ec; }}
 .pr-field-check {{ min-height: 0; min-width: 0; padding: 0; }}
 .pr-field-check check {{ background-color: #ffffff; color: #111318; border: 1.5px solid #3a4150;
                          box-shadow: inset 0 -2px {ok}; min-width: 12px; min-height: 12px; }}
 .pr-field-check check:checked {{ background-color: #ffffff; color: #111318; }}
 .pr-field-check.night check, .pr-field-check.night check:checked {{ background-color: #171a21; color: #e3e6ec; border-color: #c4c9d4; }}
 dropdown.pr-field-choice > button {{ min-height: 0; padding: 0 4px; border-radius: 2px;
-    background-color: rgba(232,240,255,0.92); color: #000; box-shadow: inset 0 -2px {ok}; }}
-dropdown.pr-field-choice.night > button {{ background-color: rgba(23,26,33,0.95); color: #e3e6ec; }}
+    background-color: #e8f0ff; color: #000; box-shadow: inset 0 -2px {ok}; }}
+dropdown.pr-field-choice.night > button {{ background-color: #171a21; color: #e3e6ec; }}
 .pr-zoom {{ font-feature-settings: "tnum"; min-width: 52px; }}
 .pr-ai-label {{ color: {hot}; font-weight: bold; }}
 .pr-sigpad {{ background-color: #f4f5f7; border-radius: 8px; }}
 .pr-result {{ color: {ok}; }}
+.pr-field-check.radio check {{ border-radius: 99px; }}
+button.pr-sign-here, button.pr-sign-here:hover, button.pr-sign-here:active {{ background-color: rgba(74,222,128,0.10); }}
+button.pr-sign-here:hover {{ background-color: rgba(74,222,128,0.22); }}
+.pr-sign-here {{ min-height: 0; padding: 0; border: 1px dashed {ok}; border-radius: 2px; color: #1b6b3a; }}
+.pr-credit {{ font-size: 0.78em; padding: 2px 0 3px 0; opacity: 0.72; }}
 "#
     )
 }

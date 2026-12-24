@@ -27,21 +27,35 @@ pub struct Request {
 }
 
 pub fn socket_path() -> PathBuf {
+    // Only for showing where it would be; start() insists on the real thing.
     let base = std::env::var_os("XDG_RUNTIME_DIR")
         .map(PathBuf::from)
         .unwrap_or_else(std::env::temp_dir);
     base.join("phosphor-read.sock")
 }
 
+/// Connected clients, by number, so each can be dropped when it hangs up.
+type Clients = Arc<Mutex<std::collections::HashMap<u64, UnixStream>>>;
+
+/// Longest request line we'll read.
+const MAX_LINE: u64 = 1 << 20;
+
 pub struct Bus {
     stop: Arc<AtomicBool>,
-    clients: Arc<Mutex<Vec<UnixStream>>>,
+    clients: Clients,
     path: PathBuf,
 }
 
 impl Bus {
     /// Start listening. Requests arrive on `tx` for the main thread to answer.
     pub fn start(tx: async_channel::Sender<Request>) -> Result<Bus, String> {
+        // Without a private runtime folder the socket would sit in /tmp, where
+        // another account could get there first.
+        if std::env::var_os("XDG_RUNTIME_DIR").is_none() {
+            return Err(
+                "Phosphor Link needs a normal desktop session (XDG_RUNTIME_DIR isn't set).".into(),
+            );
+        }
         let path = socket_path();
         if path.exists() {
             if UnixStream::connect(&path).is_ok() {
@@ -59,20 +73,31 @@ impl Bus {
             .map_err(|e| e.to_string())?;
         listener.set_nonblocking(true).map_err(|e| e.to_string())?;
         let stop = Arc::new(AtomicBool::new(false));
-        let clients: Arc<Mutex<Vec<UnixStream>>> = Arc::default();
+        let clients: Clients = Arc::default();
         {
             let stop = stop.clone();
             let clients = clients.clone();
             std::thread::spawn(move || {
+                let mut next = 0u64;
                 while !stop.load(Ordering::Relaxed) {
                     match listener.accept() {
                         Ok((s, _)) => {
                             let _ = s.set_nonblocking(false);
+                            // A client that stops reading must not be able to
+                            // hold up the window that writes to it.
+                            let _ =
+                                s.set_write_timeout(Some(std::time::Duration::from_millis(500)));
+                            next += 1;
+                            let id = next;
                             if let Ok(c) = s.try_clone() {
-                                clients.lock().unwrap().push(c);
+                                clients.lock().unwrap().insert(id, c);
                             }
                             let tx = tx.clone();
-                            std::thread::spawn(move || serve(s, tx));
+                            let clients = clients.clone();
+                            std::thread::spawn(move || {
+                                serve(s, tx);
+                                clients.lock().unwrap().remove(&id);
+                            });
                         }
                         Err(_) => std::thread::sleep(std::time::Duration::from_millis(120)),
                     }
@@ -87,23 +112,21 @@ impl Bus {
     }
 
     pub fn has_clients(&self) -> bool {
-        let mut c = self.clients.lock().unwrap();
-        c.retain(|s| s.peer_addr().is_ok());
-        !c.is_empty()
+        !self.clients.lock().unwrap().is_empty()
     }
 
     /// Push an event line to every connected client.
     pub fn broadcast(&self, event: &Value) {
         let line = format!("{event}\n");
         let mut c = self.clients.lock().unwrap();
-        c.retain_mut(|s| s.write_all(line.as_bytes()).is_ok());
+        c.retain(|_, s| s.write_all(line.as_bytes()).is_ok());
     }
 }
 
 impl Drop for Bus {
     fn drop(&mut self) {
         self.stop.store(true, Ordering::Relaxed);
-        for s in self.clients.lock().unwrap().iter() {
+        for s in self.clients.lock().unwrap().values() {
             let _ = s.shutdown(std::net::Shutdown::Both);
         }
         let _ = std::fs::remove_file(&self.path);
@@ -119,28 +142,26 @@ fn serve(stream: UnixStream, tx: async_channel::Sender<Request>) {
     let Ok(mut out) = stream.try_clone() else {
         return;
     };
-    let reader = BufReader::new(stream);
-    for line in reader.lines() {
-        let Ok(line) = line else { break };
+    let mut reader = BufReader::new(stream);
+    // One write per line, so replies and events can't land inside each other.
+    let mut say = move |v: &Value| out.write_all(format!("{v}\n").as_bytes()).is_ok();
+    loop {
+        let mut line = String::new();
+        match std::io::Read::take(&mut reader, MAX_LINE).read_line(&mut line) {
+            Ok(0) | Err(_) => break,
+            Ok(_) => {}
+        }
         if line.trim().is_empty() {
             continue;
         }
-        if line.len() > 1 << 20 {
-            let _ = writeln!(
-                out,
-                "{}",
-                json!({"ok": false, "error": "request too large"})
-            );
-            continue;
+        if line.len() as u64 >= MAX_LINE {
+            say(&json!({"ok": false, "error": "request too large"}));
+            break;
         }
         let v: Value = match serde_json::from_str(&line) {
             Ok(v) => v,
             Err(e) => {
-                let _ = writeln!(
-                    out,
-                    "{}",
-                    json!({"ok": false, "error": format!("bad JSON: {e}")})
-                );
+                say(&json!({"ok": false, "error": format!("bad JSON: {e}")}));
                 continue;
             }
         };
@@ -169,7 +190,7 @@ fn serve(stream: UnixStream, tx: async_channel::Sender<Request>) {
         if let Some(o) = reply.as_object_mut() {
             o.insert("id".into(), id);
         }
-        if writeln!(out, "{reply}").is_err() {
+        if !say(&reply) {
             break;
         }
     }

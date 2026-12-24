@@ -11,6 +11,7 @@
 
 use std::path::{Path, PathBuf};
 
+use gio::prelude::FileExt;
 use glib::translate::{FromGlibPtrFull, ToGlibPtr, ToGlibPtrMut, from_glib_none};
 use poppler::prelude::*;
 
@@ -36,6 +37,23 @@ impl PtRect {
         }
     }
 
+    pub fn contains(&self, x: f64, y: f64) -> bool {
+        x >= self.x && x <= self.x + self.w && y >= self.y && y <= self.y + self.h
+    }
+
+    /// The largest box of shape `w`:`h` that fits in the middle of this one,
+    /// moved (or shrunk) to stay on a page of `page` size.
+    pub fn fit(&self, w: f64, h: f64, page: (f64, f64)) -> PtRect {
+        let k = (self.w.min(page.0) / w.max(1.0)).min(self.h.min(page.1) / h.max(1.0));
+        let (nw, nh) = (w * k, h * k);
+        PtRect {
+            x: (self.x + (self.w - nw) / 2.0).clamp(0.0, page.0 - nw),
+            y: (self.y + (self.h - nh) / 2.0).clamp(0.0, page.1 - nh),
+            w: nw,
+            h: nh,
+        }
+    }
+
     /// From a poppler rectangle in PDF space (bottom-left origin).
     fn from_pdf(r: &pp::Rectangle, page_h: f64) -> PtRect {
         PtRect::from_corners(r.x1(), page_h - r.y1(), r.x2(), page_h - r.y2())
@@ -48,6 +66,35 @@ impl PtRect {
         r.set_x2(self.x + self.w);
         r.set_y1(page_h - (self.y + self.h));
         r.set_y2(page_h - self.y);
+        r
+    }
+}
+
+/// A text drag: where it started and where it ended, in page points, top-left.
+/// Kept as two points, not a rectangle: dragging from the end of one line to
+/// the start of the next runs right to left, and squaring that off would pick
+/// up different words.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Drag {
+    pub from: (f64, f64),
+    pub to: (f64, f64),
+}
+
+impl Drag {
+    /// The drag that covers a box from corner to corner.
+    pub fn over(r: PtRect) -> Drag {
+        Drag {
+            from: (r.x, r.y),
+            to: (r.x + r.w, r.y + r.h),
+        }
+    }
+
+    fn to_poppler(self) -> pp::Rectangle {
+        let mut r = pp::Rectangle::new();
+        r.set_x1(self.from.0);
+        r.set_y1(self.from.1);
+        r.set_x2(self.to.0);
+        r.set_y2(self.to.1);
         r
     }
 }
@@ -76,6 +123,8 @@ pub struct FieldInfo {
     pub value: String,
     pub read_only: bool,
     pub items: Vec<String>,
+    /// Longest text the form allows, when it sets a limit.
+    pub max_len: Option<usize>,
 }
 
 #[derive(Clone, Debug)]
@@ -92,6 +141,8 @@ pub struct Pdf {
     pub password: Option<String>,
     sizes: Vec<(f64, f64)>,
     pub has_xfa: bool,
+    /// Carries someone's digital signature (not just Adobe usage rights).
+    pub is_signed: bool,
 }
 
 #[derive(Debug)]
@@ -136,13 +187,14 @@ impl Pdf {
         let sizes = (0..n)
             .map(|i| doc.page(i).map(|p| p.size()).unwrap_or((612.0, 792.0)))
             .collect();
-        let has_xfa = file_mentions_xfa(&path);
+        let facts = crate::pages::inspect(&path, password);
         Ok(Pdf {
             doc,
             path,
             password: password.map(str::to_owned),
             sizes,
-            has_xfa,
+            has_xfa: facts.xfa,
+            is_signed: facts.signed,
         })
     }
 
@@ -165,17 +217,21 @@ impl Pdf {
         self.doc.page(page)
     }
 
+    pub fn file_name(&self) -> String {
+        self.path
+            .file_name()
+            .map(|f| f.to_string_lossy().into_owned())
+            .unwrap_or_default()
+    }
+
+    /// The document's own title, or the file name when the title is missing or
+    /// is only what the authoring program left behind.
     pub fn title(&self) -> String {
         self.doc
             .title()
-            .map(|t| t.to_string())
-            .filter(|t| !t.trim().is_empty())
-            .unwrap_or_else(|| {
-                self.path
-                    .file_name()
-                    .map(|f| f.to_string_lossy().into_owned())
-                    .unwrap_or_default()
-            })
+            .map(|t| t.trim().to_string())
+            .filter(|t| !is_junk_title(t))
+            .unwrap_or_else(|| self.file_name())
     }
 
     /// Render a page at `scale` (device pixels per point). Night mode remaps
@@ -183,6 +239,7 @@ impl Pdf {
     pub fn render(&self, page: i32, scale: f64, night: bool) -> Option<cairo::ImageSurface> {
         let p = self.page(page)?;
         let (w, h) = self.size(page);
+        let scale = capped_scale(w, h, scale);
         let pw = (w * scale).ceil().max(1.0) as i32;
         let ph = (h * scale).ceil().max(1.0) as i32;
         let mut surf = cairo::ImageSurface::create(cairo::Format::ARgb32, pw, ph).ok()?;
@@ -224,32 +281,23 @@ impl Pdf {
             .unwrap_or_default()
     }
 
-    /// Text inside a top-left rectangle.
-    pub fn text_in(&self, page: i32, r: PtRect) -> String {
+    /// Text between two points, reading from one to the other like a drag does.
+    pub fn text_between(&self, page: i32, d: Drag) -> String {
         let Some(p) = self.page(page) else {
             return String::new();
         };
-        let mut rect = pp::Rectangle::new();
-        rect.set_x1(r.x);
-        rect.set_y1(r.y);
-        rect.set_x2(r.x + r.w);
-        rect.set_y2(r.y + r.h);
-        p.selected_text(pp::SelectionStyle::Glyph, &mut rect)
+        p.selected_text(pp::SelectionStyle::Glyph, &mut d.to_poppler())
             .map(|t| t.to_string())
             .unwrap_or_default()
     }
 
-    /// Glyph boxes covered by a top-left selection rectangle (in points).
-    pub fn selection_boxes(&self, page: i32, r: PtRect) -> Vec<PtRect> {
+    /// Glyph boxes covered by a drag from one point to another (in points).
+    pub fn selection_boxes(&self, page: i32, d: Drag) -> Vec<PtRect> {
         let Some(p) = self.page(page) else {
             return Vec::new();
         };
-        let mut rect = pp::Rectangle::new();
-        rect.set_x1(r.x);
-        rect.set_y1(r.y);
-        rect.set_x2(r.x + r.w);
-        rect.set_y2(r.y + r.h);
-        let Some(region) = p.selected_region(1.0, pp::SelectionStyle::Glyph, &mut rect) else {
+        let Some(region) = p.selected_region(1.0, pp::SelectionStyle::Glyph, &mut d.to_poppler())
+        else {
             return Vec::new();
         };
         let mut out = Vec::new();
@@ -306,8 +354,7 @@ impl Pdf {
         let Some(p) = self.page(page) else {
             return Vec::new();
         };
-        let (_, h) = self.size(page);
-        let mut out = Vec::new();
+        let mut raw_fields = Vec::new();
         for m in p.form_field_mapping() {
             // poppler-rs doesn't expose the mapping's fields; read the C struct.
             let (f, area): (FormField, pp::Rectangle) = unsafe {
@@ -320,9 +367,62 @@ impl Pdf {
                     from_glib_none(&(*raw).area as *const poppler_sys::PopplerRectangle),
                 )
             };
-            out.push(field_info(&f, page, PtRect::from_pdf(&area, h)));
+            raw_fields.push((f, (area.x1(), area.y1(), area.x2(), area.y2())));
         }
-        out
+        if raw_fields.is_empty() {
+            return Vec::new();
+        }
+        let turn = self.field_turn(page, &p, &raw_fields);
+        let size = self.size(page);
+        raw_fields
+            .iter()
+            .map(|(f, a)| field_info(f, page, turned(*a, size, turn)))
+            .collect()
+    }
+
+    /// How far the page is turned, as far as its form fields are concerned.
+    ///
+    /// Poppler gives annotation rectangles in the page as shown, but form-field
+    /// rectangles in the page before /Rotate, and has no call for the angle.
+    /// Every field is also a widget annotation, so the right angle is the one
+    /// that puts all the fields on top of annotations. If a later poppler turns
+    /// the fields itself, 0 matches and nothing here needs to change.
+    fn field_turn(&self, page: i32, p: &Page, fields: &[(FormField, RawRect)]) -> i32 {
+        let size = self.size(page);
+        let annots: Vec<PtRect> = p
+            .annot_mapping()
+            .iter()
+            .map(|m| unsafe {
+                let raw: *const poppler_sys::PopplerAnnotMapping = m.to_glib_none().0;
+                let r = &(*raw).area;
+                PtRect::from_corners(r.x1, size.1 - r.y1, r.x2, size.1 - r.y2)
+            })
+            .collect();
+        let score = |turn: i32| {
+            fields
+                .iter()
+                .filter(|(_, a)| {
+                    let r = turned(*a, size, turn);
+                    annots.iter().any(|n| {
+                        (n.x - r.x).abs() < 1.5
+                            && (n.y - r.y).abs() < 1.5
+                            && (n.w - r.w).abs() < 1.5
+                            && (n.h - r.h).abs() < 1.5
+                    })
+                })
+                .count()
+        };
+        let mut best = (score(0), 0);
+        for turn in [90, 180, 270] {
+            if best.0 == fields.len() {
+                break;
+            }
+            let s = score(turn);
+            if s > best.0 {
+                best = (s, turn);
+            }
+        }
+        best.1
     }
 
     pub fn field(&self, id: i32) -> Option<FormField> {
@@ -338,13 +438,24 @@ impl Pdf {
         }
         let old = field_value(&f);
         match f.field_type() {
-            pp::FormFieldType::Text => f.text_set_text(value),
+            pp::FormFieldType::Text => match max_len(&f) {
+                Some(n) if value.chars().count() > n => {
+                    f.text_set_text(&value.chars().take(n).collect::<String>())
+                }
+                _ => f.text_set_text(value),
+            },
             pp::FormFieldType::Button => {
                 let on = matches!(
                     value.trim().to_ascii_lowercase().as_str(),
                     "true" | "yes" | "on" | "1" | "x" | "checked"
                 );
                 f.button_set_state(on);
+            }
+            pp::FormFieldType::Choice if value.is_empty() => {
+                f.choice_unselect_all();
+                if f.choice_is_editable() {
+                    f.choice_set_text("");
+                }
             }
             pp::FormFieldType::Choice => {
                 let n = f.choice_get_n_items();
@@ -465,6 +576,11 @@ impl Pdf {
                 return Err("Poppler couldn't create a stamp.".into());
             }
             let annot = pp::Annot::from_glib_full(raw);
+            // Order matters. Older poppler (24.02, which Rocky 10 has) drops the
+            // picture if anything else about the annotation changes after it's
+            // set: it looks right on screen, and the saved file says "Draft".
+            annot.set_contents("Signature (drawn stamp)");
+            p.add_annot(&annot);
             let mut err = std::ptr::null_mut();
             let ok = poppler_sys::poppler_annot_stamp_set_custom_image(
                 raw as *mut poppler_sys::PopplerAnnotStamp,
@@ -472,14 +588,13 @@ impl Pdf {
                 &mut err,
             );
             if ok == 0 {
+                p.remove_annot(&annot);
                 let e = glib::Error::from_glib_full(err);
                 return Err(format!(
                     "The signature image couldn't be attached: {}",
                     e.message()
                 ));
             }
-            annot.set_contents("Signature (drawn stamp)");
-            p.add_annot(&annot);
             Ok(annot)
         }
     }
@@ -488,6 +603,29 @@ impl Pdf {
         if let Some(p) = self.page(page) {
             p.remove_annot(annot);
         }
+    }
+
+    /// Is there a stamp (such as a drawn signature) over this spot?
+    pub fn has_stamp_in(&self, page: i32, r: PtRect) -> bool {
+        let Some(p) = self.page(page) else {
+            return false;
+        };
+        let h = self.size(page).1;
+        p.annot_mapping().iter().any(|m| {
+            let (kind, a) = unsafe {
+                let raw: *const poppler_sys::PopplerAnnotMapping = m.to_glib_none().0;
+                if (*raw).annot.is_null() {
+                    return false;
+                }
+                let annot: pp::Annot = from_glib_none((*raw).annot);
+                let a = &(*raw).area;
+                (
+                    annot.annot_type(),
+                    PtRect::from_corners(a.x1, h - a.y1, a.x2, h - a.y2),
+                )
+            };
+            kind == pp::AnnotType::Stamp && r.contains(a.x + a.w / 2.0, a.y + a.h / 2.0)
+        })
     }
 
     /// Notes on a page (for showing their text on hover / click).
@@ -520,51 +658,71 @@ impl Pdf {
 
     /// Save a copy. Refuses to write over the opened file (the fence).
     ///
-    /// Poppler writes stamp images (drawn signatures) uncompressed, which can
-    /// make a one-page form several hundred KB. When qpdf is installed the copy
-    /// is passed through it once (lossless Flate + object streams).
+    /// Written to a temporary file beside the destination first, so a full disk
+    /// or a crash can't leave half a PDF under the real name. When qpdf is
+    /// installed the copy is passed through it once, which compresses signature
+    /// images (poppler stores them raw) and drops leftover XFA data that would
+    /// make Adobe Reader show the old, empty form. A file that carries a digital
+    /// signature skips that step: rewriting it would break the signature.
     pub fn save_copy(&self, dest: &Path) -> Result<(), String> {
         guard_not_original(&self.path, dest)?;
-        let tmp = dest.with_file_name(format!(
-            ".{}.phosphor-read-{}.tmp",
-            dest.file_name()
-                .map(|s| s.to_string_lossy().into_owned())
-                .unwrap_or_default(),
-            std::process::id()
-        ));
+        // Short names of our own: a long title plus a suffix could go past the
+        // 255-byte limit on file names.
+        let tmp = dest.with_file_name(format!(".phosphor-read-{}.tmp", std::process::id()));
+        let tmp2 = dest.with_file_name(format!(".phosphor-read-{}-2.tmp", std::process::id()));
+        let clean = |e: String| {
+            let _ = std::fs::remove_file(&tmp);
+            let _ = std::fs::remove_file(&tmp2);
+            e
+        };
         let uri = glib::filename_to_uri(&tmp, None).map_err(|e| e.to_string())?;
         self.doc
             .save(&uri)
-            .map_err(|e| format!("Couldn't save: {}", e.message()))?;
-        set_private_mode_if_new(&tmp);
-        let compacted = crate::pages::qpdf_available()
-            && crate::pages::qpdf_cmd()
-                .arg("--no-warn")
-                .arg(&tmp)
-                .arg(dest)
-                .arg("--object-streams=generate")
-                .arg("--compress-streams=y")
-                .stdout(std::process::Stdio::null())
-                .stderr(std::process::Stdio::null())
-                .status()
-                .map(|s| matches!(s.code(), Some(0) | Some(3)))
-                .unwrap_or(false);
-        if compacted {
-            let _ = std::fs::remove_file(&tmp);
-        } else {
-            std::fs::rename(&tmp, dest).map_err(|e| {
-                let _ = std::fs::remove_file(&tmp);
-                format!("Couldn't save: {e}")
-            })?;
+            .map_err(|e| clean(format!("Couldn't save: {}", e.message())))?;
+        set_private(&tmp);
+        let mut ready = &tmp;
+        if !self.is_signed
+            && crate::pages::tidy(&tmp, &tmp2, self.password.as_deref(), self.has_xfa)
+        {
+            set_private(&tmp2);
+            ready = &tmp2;
         }
-        set_private_mode_if_new(dest);
+        std::fs::rename(ready, dest).map_err(|e| clean(format!("Couldn't save: {e}")))?;
+        let _ = std::fs::remove_file(&tmp);
         Ok(())
     }
 }
 
+/// Most pixels one rendered page may use (40 million, about 160 MB). Past that
+/// a page is drawn a little softer instead of filling memory: a letter page at
+/// 600% on a HiDPI screen would otherwise need 280 MB, and a large plan would
+/// go past cairo's size limit and come out blank.
+const MAX_PIXELS: f64 = 40_000_000.0;
+
+pub fn capped_scale(w: f64, h: f64, scale: f64) -> f64 {
+    let by_area = (MAX_PIXELS / (w * h).max(1.0)).sqrt();
+    let by_side = 30_000.0 / w.max(h).max(1.0);
+    scale.min(by_area).min(by_side)
+}
+
+/// Titles no person wrote: empty, "Microsoft Word - lease.doc", "untitled", or
+/// a leftover source file name.
+pub fn is_junk_title(t: &str) -> bool {
+    let l = t.trim().to_lowercase();
+    l.is_empty()
+        || l.starts_with("microsoft ")
+        || l.starts_with("untitled")
+        || [
+            ".doc", ".docx", ".indd", ".dvi", ".tex", ".qxd", ".xls", ".xlsx", ".pub", ".ppt",
+            ".pptx", ".tif", ".jpg",
+        ]
+        .iter()
+        .any(|e| l.ends_with(e))
+}
+
 /// Saved copies of personal forms are private by default (0600), matching how
 /// a filled tax or lease form should sit on a shared machine.
-fn set_private_mode_if_new(p: &Path) {
+fn set_private(p: &Path) {
     use std::os::unix::fs::PermissionsExt;
     let _ = std::fs::set_permissions(p, std::fs::Permissions::from_mode(0o600));
 }
@@ -586,11 +744,60 @@ pub fn guard_not_original(original: &Path, dest: &Path) -> Result<(), String> {
             _ => dest.to_path_buf(),
         },
     };
-    if o == d {
+    if o == d || same_file(&o, &d) {
         Err("Phosphor Read never writes over the file you opened. Pick a new name; you can replace the original yourself afterwards if you want to.".into())
     } else {
         Ok(())
     }
+}
+
+/// The same file under two names: a hard link, or (in the Flatpak) two paths the
+/// document portal made up for one real file.
+fn same_file(a: &Path, b: &Path) -> bool {
+    use std::os::unix::fs::MetadataExt;
+    let (Ok(ma), Ok(mb)) = (std::fs::metadata(a), std::fs::metadata(b)) else {
+        return false;
+    };
+    if ma.dev() == mb.dev() && ma.ino() == mb.ino() {
+        return true;
+    }
+    if !(in_portal(a) || in_portal(b)) || ma.len() != mb.len() {
+        return false;
+    }
+    match (host_path(a), host_path(b)) {
+        (Some(x), Some(y)) => x == y,
+        // An older portal that won't say: the same bytes count as the same file.
+        _ => matches!((std::fs::read(a), std::fs::read(b)), (Ok(x), Ok(y)) if x == y),
+    }
+}
+
+/// Is this one of the document portal's stand-in paths?
+pub fn in_portal(p: &Path) -> bool {
+    let s = p.to_string_lossy();
+    (s.starts_with("/run/user/") && s.contains("/doc/")) || s.starts_with("/run/flatpak/doc/")
+}
+
+/// The real path behind a document-portal file, when the portal shares it.
+fn host_path(p: &Path) -> Option<String> {
+    let f = gio::File::for_path(p);
+    let key = "xattr::document-portal.host-path";
+    f.query_info(key, gio::FileQueryInfoFlags::NONE, gio::Cancellable::NONE)
+        .ok()?
+        .attribute_as_string(key)
+        .map(|s| s.trim_end_matches("\\x00").to_string())
+}
+
+/// Give a chosen save name its .pdf, unless the portal already fixed the name.
+/// "Lease v1.2" has an extension as far as the system is concerned, so asking
+/// "is there an extension?" isn't enough.
+pub fn with_pdf_suffix(p: PathBuf) -> PathBuf {
+    let has = p.extension().is_some_and(|e| e.eq_ignore_ascii_case("pdf"));
+    if has || in_portal(&p) {
+        return p;
+    }
+    let mut n = p.into_os_string();
+    n.push(".pdf");
+    n.into()
 }
 
 /// "<name> (filled).pdf" next to the original, numbered if that's taken.
@@ -600,6 +807,11 @@ pub fn suggested_copy_path(original: &Path, tag: &str) -> PathBuf {
         .file_stem()
         .map(|s| s.to_string_lossy().into_owned())
         .unwrap_or_else(|| "document".into());
+    // File names stop at 255 bytes; leave room for " (annotated 999).pdf".
+    let mut stem = stem;
+    while stem.len() > 230 {
+        stem.pop();
+    }
     let first = dir.join(format!("{stem} ({tag}).pdf"));
     if !first.exists() {
         return first;
@@ -611,6 +823,23 @@ pub fn suggested_copy_path(original: &Path, tag: &str) -> PathBuf {
         }
     }
     first
+}
+
+/// x1, y1, x2, y2 as poppler gives them.
+type RawRect = (f64, f64, f64, f64);
+
+/// A rectangle in unturned PDF space (origin bottom-left), as seen on a page of
+/// `size` shown turned clockwise by `turn` degrees.
+fn turned(a: RawRect, size: (f64, f64), turn: i32) -> PtRect {
+    let (w, h) = size;
+    let pt = |x: f64, y: f64| match turn {
+        90 => (y, x),
+        180 => (w - x, y),
+        270 => (w - y, h - x),
+        _ => (x, h - y),
+    };
+    let (p, q) = (pt(a.0, a.1), pt(a.2, a.3));
+    PtRect::from_corners(p.0, p.1, q.0, q.1)
 }
 
 fn field_info(f: &FormField, page: i32, rect: PtRect) -> FieldInfo {
@@ -656,9 +885,19 @@ fn field_info(f: &FormField, page: i32, rect: PtRect) -> FieldInfo {
         label,
         value: field_value(f),
         read_only: f.is_read_only(),
+        max_len: max_len(f),
         kind,
         items,
     }
+}
+
+fn max_len(f: &FormField) -> Option<usize> {
+    if f.field_type() != pp::FormFieldType::Text {
+        return None;
+    }
+    usize::try_from(f.text_get_max_len())
+        .ok()
+        .filter(|n| *n > 0)
 }
 
 pub fn field_value(f: &FormField) -> String {
@@ -768,15 +1007,6 @@ pub fn merge_line_boxes(mut boxes: Vec<PtRect>) -> Vec<PtRect> {
     out
 }
 
-/// XFA forms: poppler can't fill them. A cheap marker scan is enough to warn
-/// honestly instead of failing silently.
-pub fn file_mentions_xfa(path: &Path) -> bool {
-    match std::fs::read(path) {
-        Ok(b) => b.windows(4).any(|w| w == b"/XFA"),
-        Err(_) => false,
-    }
-}
-
 /// Night page: invert lightness, keep hue, then land on the suite's dark page
 /// and light text tokens instead of pure black and white.
 /// Pixels are premultiplied BGRA (cairo ARGB32, little-endian), and the page
@@ -845,6 +1075,42 @@ mod tests {
         assert!(guard_not_original(&orig, &link).is_err());
         assert!(guard_not_original(&orig, &d.join("b.pdf")).is_ok());
         std::fs::remove_dir_all(&d).unwrap();
+    }
+
+    #[test]
+    fn hard_link_to_the_original_is_refused() {
+        let d = std::env::temp_dir().join(format!("pr-hard-{}", std::process::id()));
+        std::fs::create_dir_all(&d).unwrap();
+        let orig = d.join("a.pdf");
+        let link = d.join("b.pdf");
+        std::fs::write(&orig, b"x").unwrap();
+        std::fs::hard_link(&orig, &link).unwrap();
+        assert!(guard_not_original(&orig, &link).is_err());
+        std::fs::remove_dir_all(&d).unwrap();
+    }
+
+    #[test]
+    fn save_names_get_pdf() {
+        let f = |s: &str| with_pdf_suffix(PathBuf::from(s));
+        assert_eq!(f("/x/Lease v1.2"), Path::new("/x/Lease v1.2.pdf"));
+        assert_eq!(f("/x/Lease"), Path::new("/x/Lease.pdf"));
+        assert_eq!(f("/x/Lease.PDF"), Path::new("/x/Lease.PDF"));
+        let portal = "/run/user/1000/doc/ab12/Lease";
+        assert_eq!(f(portal), Path::new(portal));
+    }
+
+    #[test]
+    fn junk_titles() {
+        assert!(is_junk_title("Microsoft Word - lease.doc"));
+        assert!(is_junk_title("  "));
+        assert!(!is_junk_title("Form W-9 (Rev. March 2024)"));
+    }
+
+    #[test]
+    fn huge_pages_are_capped() {
+        let s = capped_scale(2384.0, 3370.0, 12.0);
+        assert!(2384.0 * s * 3370.0 * s <= MAX_PIXELS * 1.01);
+        assert_eq!(capped_scale(612.0, 792.0, 2.0), 2.0);
     }
 
     #[test]

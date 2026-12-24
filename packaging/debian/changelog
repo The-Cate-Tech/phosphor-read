@@ -1,6 +1,6 @@
 phosphor-read (0.1.1-1) unstable; urgency=medium
 
-  * Installs on a standard Rocky, Alma or RHEL 10. Store listing brought up to date.
+  * Saved signatures, rotated forms, undo, search and many other fixes; see CHANGELOG.md.
 
  -- Dennis Walter Godowsky <noreply@github.com>  Wed, 23 Dec 2026 06:00:00 -0500
 

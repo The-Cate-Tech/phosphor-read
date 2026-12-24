@@ -65,7 +65,14 @@
   <releases>
     <release version="0.1.1" date="2026-12-23">
       <description>
-        <p>Installs on a standard Rocky, Alma or RHEL 10. There, the page tools turn on once the qpdf program is added.</p>
+        <p>If you signed a PDF with 0.1.0 on Rocky, Alma or RHEL 10, check the saved copy: the signature could be missing from it. That is fixed.</p>
+        <ul>
+          <li>Form fields sit in the right place on rotated pages</li>
+          <li>Undo while typing no longer removes a signature</li>
+          <li>Search goes to the word, and long documents scroll smoothly</li>
+          <li>Click a signature field to sign in it</li>
+          <li>Installs on a standard system with all page tools included</li>
+        </ul>
       </description>
     </release>
     <release version="0.1.0" date="2026-12-19">

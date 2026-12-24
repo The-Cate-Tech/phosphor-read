@@ -4,7 +4,7 @@
 
 ```bash
 cargo test --locked                      # unit tests
-./target/release/phosphor-read --selftest  # 42 checks, no display needed
+./target/release/phosphor-read --selftest  # 156 checks, no display needed
 unshare -rn ./target/release/phosphor-read --selftest   # same, with no network
 ```
 

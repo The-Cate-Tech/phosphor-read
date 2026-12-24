@@ -50,6 +50,20 @@ local only: a socket in `$XDG_RUNTIME_DIR` that only your user can open.
 
 ## Install
 
+On Rocky, Alma and RHEL 10, and on Fedora, add the Phosphor repository once:
+
+```bash
+sudo dnf install https://the-cate-tech.github.io/phosphor-packages/phosphor-repo.rpm
+```
+
+Then open **Software**, search for **Phosphor** and install Phosphor Read, or:
+
+```bash
+sudo dnf install phosphor-read
+```
+
+Updates arrive with your other system updates.
+
 Rocky / RHEL 10 is the main target and is tested first. Every release has:
 
 | Package | For |
@@ -62,9 +76,7 @@ Rocky / RHEL 10 is the main target and is tested first. Every release has:
 | `phosphor-read-<v>.tar.gz`, `-vendored.tar.xz` | Source; the vendored one builds offline |
 | `SHA256SUMS` | Check your download: `sha256sum -c SHA256SUMS --ignore-missing` |
 
-The page tools need **qpdf**. The .deb, PKGBUILD, AppImage and Flatpak bring it, and so does the RPM on
-Fedora. On Rocky, Alma and RHEL 10 add it with `sudo dnf install --enablerepo=crb qpdf` (on RHEL the
-repository is called codeready-builder).
+The page tools use **qpdf**, and every package brings it.
 
 ### Build from source
 

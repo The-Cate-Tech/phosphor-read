@@ -57,7 +57,34 @@ impl Profile {
         }
     }
 
-    pub fn get(&self, key: &str) -> Option<&str> {
+    /// The value to put in a form for this key.
+    pub fn get(&self, key: &str) -> Option<String> {
+        if key.eq_ignore_ascii_case(CITY_LINE) {
+            let (c, s, z) = (
+                self.saved("City")?,
+                self.saved("State")?,
+                self.saved("ZIP code")?,
+            );
+            return Some(format!("{c}, {s} {z}"));
+        }
+        self.saved(key).map(str::to_owned)
+    }
+
+    /// Keys that would fill something in.
+    pub fn usable_keys(&self) -> Vec<String> {
+        let mut k: Vec<String> = self
+            .fields
+            .iter()
+            .filter(|(_, v)| !v.is_empty())
+            .map(|(k, _)| k.clone())
+            .collect();
+        if self.get(CITY_LINE).is_some() {
+            k.push(CITY_LINE.to_owned());
+        }
+        k
+    }
+
+    fn saved(&self, key: &str) -> Option<&str> {
         self.fields
             .iter()
             .find(|(k, _)| k.eq_ignore_ascii_case(key))
@@ -328,52 +355,118 @@ fn write_private(path: &Path, data: &[u8]) -> Result<(), String> {
     std::fs::rename(&tmp, path).map_err(|e| e.to_string())
 }
 
+/// One box for "City, state, and ZIP code" (as on a W-9): built from three
+/// saved values, never saved itself.
+pub const CITY_LINE: &str = "City, state and ZIP";
+
+/// Words that mean a box is about somebody or something else. Filling your own
+/// name in as your landlord's is worse than leaving the box empty.
+const NOT_YOU: &[&str] = &[
+    "spouse",
+    "landlord",
+    "lessor",
+    "owner",
+    "employer",
+    "company",
+    "business",
+    "firm",
+    "organization",
+    "agency",
+    "bank",
+    "school",
+    "witness",
+    "notary",
+    "reference",
+    "emergency",
+    "contact",
+    "dependent",
+    "dependents",
+    "child",
+    "children",
+    "parent",
+    "guardian",
+    "mother",
+    "father",
+    "maiden",
+    "beneficiary",
+    "preparer",
+    "agent",
+    "representative",
+    "requester",
+    "physician",
+    "doctor",
+    "user",
+    "username",
+    "file",
+    "account",
+    "product",
+    "vehicle",
+    "pet",
+];
+
+/// "PhoneNumber", "Tenant_ZipCode2" and "Full name" all split into plain words.
+fn words(s: &str) -> Vec<String> {
+    let mut out = vec![String::new()];
+    let mut prev_lower = false;
+    for c in s.chars() {
+        if !c.is_alphabetic() || (c.is_uppercase() && prev_lower) {
+            out.push(String::new());
+        }
+        prev_lower = c.is_lowercase();
+        if c.is_alphabetic() {
+            out.last_mut().unwrap().extend(c.to_lowercase());
+        }
+    }
+    out.retain(|w| !w.is_empty());
+    out
+}
+
 /// Guess which profile key a form field wants, from its name and label.
 /// Facts from code: this is a fixed word list, not a model.
 pub fn guess_key(name: &str, label: &str) -> Option<&'static str> {
-    let s = format!("{name} {label}").to_lowercase();
-    let norm: String = s
-        .chars()
-        .map(|c| if c.is_alphanumeric() { c } else { ' ' })
-        .collect();
-    let words: Vec<&str> = norm.split_whitespace().collect();
-    let has = |w: &str| words.contains(&w);
-    let joined = words.join("");
-    if has("email") || joined.contains("email") {
+    let mut w = words(name);
+    w.extend(words(label));
+    let has = |x: &[&str]| x.iter().any(|x| w.iter().any(|w| w == x));
+    if has(NOT_YOU) {
+        return None;
+    }
+    let joined = w.concat();
+    let runs = |x: &[&str]| x.iter().any(|x| joined.contains(x));
+    let zip = has(&["zip", "postcode", "zipcode"]) || runs(&["postalcode"]);
+    let city = has(&["city", "town"]);
+    if has(&["email"]) || runs(&["emailaddress"]) || (has(&["e"]) && has(&["mail"])) {
         return Some("Email");
     }
-    if has("phone") || has("tel") || has("telephone") || has("mobile") || has("cell") {
+    if has(&["phone", "tel", "telephone", "mobile", "cell", "cellphone"]) {
         return Some("Phone");
     }
-    if has("zip") || joined.contains("zipcode") || joined.contains("postalcode") || has("postcode")
-    {
+    if city && zip {
+        return Some(CITY_LINE);
+    }
+    if zip {
         return Some("ZIP code");
     }
-    if has("city") || has("town") {
+    if city {
         return Some("City");
     }
-    if has("state") || has("province") {
+    // "State your reason" isn't an address.
+    if has(&["province"]) || (has(&["state"]) && !has(&["your", "reason", "why", "the"])) {
         return Some("State");
     }
-    if has("address")
-        || joined.contains("streetaddress")
-        || has("street")
-        || joined.contains("addr")
-    {
+    if has(&["address", "street", "addr"]) {
         return Some("Street address");
     }
-    if joined.contains("firstname") || joined.contains("givenname") || (has("first") && has("name"))
-    {
+    let name = has(&["name"]);
+    if runs(&["firstname", "givenname"]) || (name && has(&["first"]) && !has(&["last"])) {
         return Some("First name");
     }
-    if joined.contains("lastname")
-        || joined.contains("surname")
-        || joined.contains("familyname")
-        || (has("last") && has("name"))
+    if runs(&["surname", "familyname"])
+        || (name && has(&["last"]) && !has(&["first"]))
+        || (runs(&["lastname"]) && !has(&["first"]))
     {
         return Some("Last name");
     }
-    if joined.contains("fullname") || has("name") {
+    if name || runs(&["fullname"]) {
         return Some("Full name");
     }
     None
@@ -448,5 +541,32 @@ mod tests {
         assert_eq!(guess_key("zip", ""), Some("ZIP code"));
         assert_eq!(guess_key("Tenant_Email", ""), Some("Email"));
         assert_eq!(guess_key("Agree", "I agree"), None);
+        assert_eq!(guess_key("PhoneNumber", ""), Some("Phone"));
+        assert_eq!(guess_key("Tenant_ZipCode2", ""), Some("ZIP code"));
+        assert_eq!(
+            guess_key("f1_8", "6 City, state, and ZIP code"),
+            Some(CITY_LINE)
+        );
+        assert_eq!(guess_key("x", "First and last name"), Some("Full name"));
+        // other people's details
+        assert_eq!(guess_key("LandlordName", ""), None);
+        assert_eq!(guess_key("x", "Spouse's first name"), None);
+        assert_eq!(
+            guess_key("x", "Business name, if different from above"),
+            None
+        );
+        assert_eq!(guess_key("x", "Emergency contact phone"), None);
+        assert_eq!(guess_key("x", "State your reason"), None);
+    }
+
+    #[test]
+    fn city_line_is_built_not_saved() {
+        let mut p = Profile::new("Home");
+        assert!(p.get(CITY_LINE).is_none());
+        p.set("City", "Oxford");
+        p.set("State", "NC");
+        p.set("ZIP code", "27565");
+        assert_eq!(p.get(CITY_LINE).as_deref(), Some("Oxford, NC 27565"));
+        assert!(p.usable_keys().contains(&CITY_LINE.to_string()));
     }
 }

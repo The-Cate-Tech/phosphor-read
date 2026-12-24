@@ -53,7 +53,11 @@ impl Settings {
             let _ = std::fs::create_dir_all(d);
         }
         if let Ok(b) = serde_json::to_vec_pretty(self) {
-            let _ = std::fs::write(p, b);
+            // Whole or not at all: a crash can't leave a half-written file.
+            let tmp = p.with_extension("json.tmp");
+            if std::fs::write(&tmp, b).is_ok() {
+                let _ = std::fs::rename(&tmp, &p);
+            }
         }
     }
 }

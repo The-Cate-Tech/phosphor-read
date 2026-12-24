@@ -15,6 +15,12 @@
 
 %bcond_without check
 
+%if 0%{?rhel}
+# The carried library is private: don't offer it to other packages, and don't ask for it.
+%global __provides_exclude_from ^%{_libexecdir}/phosphor-read/.*$
+%global __requires_exclude ^libqpdf\\.so.*$
+%endif
+
 # The release profile strips the binary (Cargo.toml: strip = true), so there
 # is no debug info for rpmbuild to split out; without this the build fails on
 # an empty debugsource package.
@@ -23,7 +29,7 @@
 Name:           phosphor-read
 Version:        0.1.1
 Release:        1%{?dist}
-Summary:        Fill, sign, annotate, merge and split PDFs
+Summary:        Fill, sign and annotate PDFs
 # Phosphor Read is GPL-3.0-or-later; the bundled (vendored, statically linked)
 # Rust crates are MIT/Apache-2.0 and similar, listed in THIRD-PARTY.md.
 License:        GPL-3.0-or-later AND MIT AND Apache-2.0 AND (MIT OR Apache-2.0) AND Unicode-3.0 AND BSD-3-Clause
@@ -44,18 +50,22 @@ BuildRequires:  pkgconfig(poppler-glib) >= 22.07
 BuildRequires:  pkgconfig(libsecret-1)
 BuildRequires:  desktop-file-utils
 BuildRequires:  libappstream-glib
-%if %{with check}
 BuildRequires:  qpdf
-%endif
 
 Requires:       gtk4%{?_isa} >= 4.12
 Requires:       libadwaita%{?_isa} >= 1.5
 Requires:       poppler-glib%{?_isa} >= 22.07
 Requires:       libsecret%{?_isa}
-# Page tools (merge, split, rotate, compress) run the qpdf program. On EL10 qpdf is only in CRB,
-# which is off by default, so requiring it stopped the install. Without it, Read greys those tools
-# out and says how to add them.
-Recommends:     qpdf
+# GTK 4 stops at start without libGLESv2.so.2 but doesn't ask for it.
+Requires:       libglvnd-gles%{?_isa}
+# Page tools (merge, split, rotate, compress) and saving run the qpdf program. On EL10 qpdf is only
+# in CRB, which is off by default, so there this package carries its own copy (3 MB, unmodified,
+# from the distribution's qpdf package). Read uses the system's qpdf when there is one.
+%if 0%{?rhel}
+Provides:       bundled(qpdf) = %(rpm -q --qf '%%{version}' qpdf-libs 2>/dev/null || echo 0)
+%else
+Requires:       qpdf
+%endif
 Requires:       hicolor-icon-theme
 
 %description
@@ -75,6 +85,12 @@ cargo build --release --offline --frozen
 
 %install
 %make_install PREFIX=%{_prefix} CARGO_FLAGS="--offline --frozen"
+%if 0%{?rhel}
+install -Dm755 %{_bindir}/qpdf %{buildroot}%{_libexecdir}/%{name}/qpdf
+install -m755 %{_libdir}/libqpdf.so.29 %{buildroot}%{_libexecdir}/%{name}/libqpdf.so.29
+mkdir -p licenses-qpdf
+cp %{_datadir}/licenses/qpdf-libs/* licenses-qpdf/
+%endif
 # %%license below installs these itself
 rm -rf %{buildroot}%{_datadir}/licenses/%{name}
 
@@ -88,6 +104,10 @@ appstream-util validate-relax --nonet %{buildroot}%{_metainfodir}/io.github.the_
 %files
 %license LICENSE THIRD-PARTY.md TRADEMARKS.md
 %doc README.md CHANGELOG.md docs/PRIVACY.md docs/DECISIONS.md docs/LICENSING.md
+%if 0%{?rhel}
+%license licenses-qpdf
+%{_libexecdir}/%{name}/
+%endif
 %{_bindir}/phosphor-read
 %{_datadir}/applications/io.github.the_cate_tech.PhosphorRead.desktop
 %{_metainfodir}/io.github.the_cate_tech.PhosphorRead.metainfo.xml
@@ -95,7 +115,9 @@ appstream-util validate-relax --nonet %{buildroot}%{_metainfodir}/io.github.the_
 
 %changelog
 * Wed Dec 23 2026 Dennis Walter Godowsky - 0.1.1-1
-- Recommend qpdf instead of requiring it, so Read installs on a standard Rocky or RHEL 10
+- Carry qpdf on RHEL and its rebuilds, so Read installs and works fully on a standard system
+- Form fields sit in the right place on rotated pages; many other fixes, see CHANGELOG.md
+- Version and credit line at the bottom of the window
 - Store listing: shorter summary, brand colours, new pictures
 
 * Sat Dec 19 2026 Dennis Walter Godowsky - 0.1.0-1

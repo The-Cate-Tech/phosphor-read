@@ -12,7 +12,7 @@ Every dependency, its licence and how it's used:
 | GTK 4, libadwaita, GLib, Pango | LGPL-2.1-or-later | Linked | Yes |
 | Cairo | LGPL-2.1 or MPL-1.1 | Linked | Yes |
 | libsecret | LGPL-2.1-or-later | Linked; keyring for profile keys | Yes |
-| qpdf | Apache-2.0 | Separate program, not linked | Yes (and not combined) |
+| qpdf | Apache-2.0 | Separate program, not linked. The el10 RPM, AppImage and Flatpak include a copy with its licence and notice | Yes (and not combined) |
 | chacha20poly1305 and RustCrypto crates | MIT OR Apache-2.0 | Compiled in; profile encryption | Yes |
 | serde, serde_json, dirs, rand, async-channel… | MIT / Apache-2.0 and similar | Compiled in | Yes; full list in THIRD-PARTY.md |
 | Inter | OFL-1.1 | Icon letters converted to outlines at build time; no font file shipped | Yes |
