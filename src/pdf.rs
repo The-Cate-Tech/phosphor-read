@@ -1022,7 +1022,7 @@ pub fn night_remap(data: &mut [u8]) {
             *out = (BG[c] + (FG[c] - BG[c]) * t).round() as u8;
         }
     }
-    for px in data.chunks_exact_mut(4) {
+    for px in data.as_chunks_mut::<4>().0 {
         let (b, g, r) = (px[0] as i32, px[1] as i32, px[2] as i32);
         let mx = r.max(g).max(b);
         let mn = r.min(g).min(b);
