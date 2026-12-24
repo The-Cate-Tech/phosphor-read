@@ -61,6 +61,8 @@ modules:
     buildsystem: cmake-ninja
     config-opts:
       - -DCMAKE_BUILD_TYPE=Release
+      # Some flatpak-builder versions would use lib64, where nothing looks.
+      - -DCMAKE_INSTALL_LIBDIR=lib
       - -DENABLE_GLIB=ON
       - -DENABLE_GOBJECT_INTROSPECTION=OFF
       - -DENABLE_QT5=OFF
@@ -88,6 +90,8 @@ modules:
     builddir: true
     config-opts:
       - -DCMAKE_BUILD_TYPE=Release
+      # Some flatpak-builder versions would use lib64, where nothing looks.
+      - -DCMAKE_INSTALL_LIBDIR=lib
       - -DBUILD_STATIC_LIBS=OFF
       - -DBUILD_DOC=OFF
       - -DINSTALL_EXAMPLES=OFF

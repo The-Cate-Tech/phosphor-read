@@ -36,6 +36,7 @@ New
   tools work without adding anything.
 - "Sign here" fields: click one to sign in it. The other tools now work on top of form fields.
 - Page Up, Page Down, Home, End, Ctrl+scroll to zoom, Ctrl+C for selected text, Ctrl+Q.
+- The Flatpak builds with every version of flatpak-builder.
 - Narrow windows work. Page tools work on locked PDFs you have open.
 - A notice when a PDF carries someone's digital signature, which editing a copy would affect.
 - Name, version and credit along the bottom of the window.
